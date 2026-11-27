@@ -755,7 +755,7 @@ function renderBills(){
  const filtered=bills.filter(b=>(!q||[b.description,b.account,b.competence,b.due_date].join(' ').toLocaleLowerCase('pt-BR').includes(q))&&(!status||(status==='open'?b.cents>b.settled_cents:b.cents<=b.settled_cents)));
  const pages=Math.max(1,Math.ceil(filtered.length/billPerPage()));billPage=Math.min(Math.max(0,billPage),pages-1);
  const chunk=filtered.slice(billPage*billPerPage(),(billPage+1)*billPerPage());
- $('#bills-list').innerHTML=chunk.map(b=>`<tr><td>${esc(b.due_date)}</td><td>${esc(b.description)}</td><td>${esc(b.account)}</td><td>${esc(b.competence)}</td><td>${money(b.cents/100)}</td><td>${money((b.cents-b.settled_cents)/100)}</td><td class="desktop-only">${canWrite()&&b.cents>b.settled_cents?`<button class="btn secondary" data-settle="${esc(b.id)}">Baixar</button>`:''}</td></tr>`).join('')||'<tr><td colspan="7">Nenhum título corresponde aos filtros.</td></tr>';
+ $('#bills-list').innerHTML=chunk.map(b=>`<tr><td>${esc(b.due_date)}</td><td>${esc(b.description)}</td><td>${esc(b.account)}</td><td>${esc(b.competence)}</td><td>${money(b.cents/100)}</td><td>${money((b.cents-b.settled_cents)/100)}</td><td class="desktop-only" style="white-space:nowrap;">${canWrite()&&b.cents>b.settled_cents?`<button type="button" class="btn secondary" data-settle="${esc(b.id)}" style="padding:2px 8px;font-size:11px;min-height:24px;">Baixar</button> `:''}${canWrite()?`<button type="button" class="btn secondary" data-del-bill="${esc(b.id)}" style="color:#dc2626;border-color:#fca5a5;padding:2px 8px;font-size:11px;min-height:24px;" title="Excluir este título">Excluir</button>`:''}</td></tr>`).join('')||'<tr><td colspan="7">Nenhum título corresponde aos filtros.</td></tr>';
  $('#bills-count').textContent=`${filtered.length} de ${bills.length} títulos · Página ${billPage+1} de ${pages}. Totais financeiros não são alterados por filtros.`;
  $('#bills-prev').disabled=billPage===0;$('#bills-next').disabled=billPage>=pages-1;
 }
@@ -808,6 +808,21 @@ function getSuboriginLabel(origin, subVal) {
 }
 
 $('#contract-origin')?.addEventListener('change', updateContractSuborigins);
+
+function updateContractEditSuborigins(selectedVal) {
+  const origin = $('#edit-ct-origin')?.value || 'atendimento';
+  const subSelect = $('#edit-ct-suborigin');
+  if (!subSelect) return;
+  const list = CONTRACT_SUBORIGINS[origin] || CONTRACT_SUBORIGINS.atendimento;
+  const currentVal = selectedVal !== undefined ? selectedVal : subSelect.value;
+  subSelect.innerHTML = list.map(s => `<option value="${esc(s.value)}">${esc(s.label)}</option>`).join('');
+  if (list.some(s => s.value === currentVal)) {
+    subSelect.value = currentVal;
+  } else if (list.length > 0) {
+    subSelect.value = list[0].value;
+  }
+}
+$('#edit-ct-origin')?.addEventListener('change', () => updateContractEditSuborigins());
 
 function formatPtDate(iso) {
   if (!iso) return '—';
@@ -922,12 +937,16 @@ function renderCustomersAndContracts() {
         const contractsBadges = custContracts.length ? custContracts.map(c => 
           `<span style="background:#f1f5f9;color:#334155;font-size:11px;padding:2px 7px;border-radius:4px;border:1px solid #e2e8f0;display:inline-flex;align-items:center;gap:4px;"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg> ${esc(c.label)}</span>`
         ).join(' ') : '<span style="color:#94a3b8;font-size:11px;">Nenhum contrato vinculado</span>';
+        const phoneBadge = x.phone ? `<span style="font-size:11px;color:#0284c7;background:#e0f2fe;padding:2px 7px;border-radius:4px;display:inline-flex;align-items:center;gap:3px;" title="Telefone / WhatsApp">📞 ${esc(x.phone)}</span>` : '';
+        const emailBadge = x.email ? `<span style="font-size:11px;color:#475569;background:#f1f5f9;padding:2px 7px;border-radius:4px;display:inline-flex;align-items:center;gap:3px;" title="E-mail de Contato">✉️ ${esc(x.email)}</span>` : '';
 
         return `<div style="display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #f1f5f9;padding:10px 0;flex-wrap:wrap;gap:8px;">
           <div>
             <strong style="color:#010E38;font-size:14px;display:inline-flex;align-items:center;gap:6px;"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="color:#0284c7;"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg> ${esc(x.name)}</strong>
             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:4px;">
               <span style="font-size:11px;color:#64748b;display:inline-flex;align-items:center;gap:4px;"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg> Cadastro: <strong>${dt}</strong></span>
+              ${phoneBadge}
+              ${emailBadge}
               <span style="color:#cbd5e1;">·</span>
               ${contractsBadges}
             </div>
@@ -1019,13 +1038,30 @@ async function refreshFinance(){
   }
  updateContractSuborigins();
  renderCustomersAndContracts();
- $('#contract-customer').innerHTML=opts(customers,x=>x.name);$('#bill-contract').innerHTML='<option value="">Sem contrato</option>'+opts(contracts,x=>x.label);
- $('#bill-account').innerHTML=opts(accounts,x=>x.code+' · '+x.name);
+ const custOpts = customers.length ? opts(customers,x=>x.name) : '<option value="" disabled selected>Nenhum cliente cadastrado (Clique em "+ Cadastrar novo cliente" acima)</option>';
+ $('#contract-customer').innerHTML=custOpts;
+ const contOpts = contracts.length ? opts(contracts,x=>x.label) : '';
+ $('#bill-contract').innerHTML='<option value="">Sem contrato</option>'+contOpts;
+ const accOpts = accounts.length ? opts(accounts,x=>x.code+' · '+x.name) : '<option value="" disabled selected>Nenhuma conta cadastrada (Cadastre no Plano de Contas ao lado)</option>';
+ $('#bill-account').innerHTML=accOpts;
  renderBills();
  const report=await api('/financial-report');$('#competence-report').innerHTML=Object.entries(report?.competencias || {}).map(([month,r])=>`<p><strong>${esc(month)}</strong> · Receitas ${money(r.receita||0)} · Custos ${money(r.custo||0)} · Despesas ${money(r.despesa||0)} · Resultado indicativo ${money(r.resultado_indicativo||0)}</p>`).join('')||'<p class="muted">Sem informações.</p>';
 }
 async function financeSubmit(form,endpoint,payload){try{await api(endpoint,{method:'POST',body:JSON.stringify(payload)});form.reset();updateContractSuborigins();if($('#customer-date'))$('#customer-date').value=new Date().toISOString().slice(0,10);if($('#contract-signed-date'))$('#contract-signed-date').value=new Date().toISOString().slice(0,10);$('#finance-message').textContent='Registro salvo.';await refreshFinance()}catch(e){$('#finance-message').textContent=e.message}}
-$('#customer-form')?.addEventListener('submit',async e=>{e.preventDefault();if(!canWrite())return;const nameVal=$('#customer-name').value.trim();const dt=$('#customer-date')?.value||new Date().toISOString().slice(0,10);await financeSubmit(e.target,'/customers',{name:nameVal,date:dt});goto('novo-contrato');setTimeout(()=>{const sel=$('#contract-customer');if(sel){for(let i=0;i<sel.options.length;i++){if(sel.options[i].text.includes(nameVal)){sel.selectedIndex=i;break;}}}$('#contract-name')?.focus();},120);});
+$('#customer-form')?.addEventListener('submit',async e=>{
+  e.preventDefault();if(!canWrite())return;
+  const nameVal=$('#customer-name').value.trim();
+  const dt=$('#customer-date')?.value||new Date().toISOString().slice(0,10);
+  const phoneVal=$('#customer-phone')?.value?.trim()||'';
+  const emailVal=$('#customer-email')?.value?.trim()||'';
+  await financeSubmit(e.target,'/customers',{name:nameVal,date:dt,phone:phoneVal,email:emailVal});
+  goto('novo-contrato');
+  setTimeout(()=>{
+    const sel=$('#contract-customer');
+    if(sel){for(let i=0;i<sel.options.length;i++){if(sel.options[i].text.includes(nameVal)){sel.selectedIndex=i;break;}}}
+    $('#contract-name')?.focus();
+  },120);
+});
 $('#contract-form')?.addEventListener('submit',async e=>{
   e.preventDefault();
   if(!canWrite())return;
@@ -1044,7 +1080,35 @@ $('#contract-form')?.addEventListener('submit',async e=>{
 });
 $('#account-form')?.addEventListener('submit',e=>{e.preventDefault();if(canWrite())financeSubmit(e.target,'/accounts',{code:$('#account-code').value,name:$('#account-name').value,kind:$('#account-kind').value})});
 $('#bill-form')?.addEventListener('submit',e=>{e.preventDefault();if(canWrite())financeSubmit(e.target,'/bills',{account_id:$('#bill-account').value,contract_id:$('#bill-contract').value||null,description:$('#bill-description').value,competence:$('#bill-competence').value,due_date:$('#bill-due').value,amount:$('#bill-amount').value,nature_id:$('#bill-nature')?.value||null,subcategory_id:$('#bill-subcategory')?.value||null})});
-document.addEventListener('click',async e=>{const el=e.target.closest('[data-settle]');if(!el||!canWrite())return;const bill=bills.find(x=>x.id===el.dataset.settle);if(!bill)return;const amount=prompt('Valor da baixa em reais (até '+((bill.cents-bill.settled_cents)/100).toFixed(2)+')');if(amount===null)return;const date=prompt('Data da baixa AAAA-MM-DD',new Date().toISOString().slice(0,10));if(date===null)return;const cleanAmount=String(amount).trim().replace(',','.');try{await api('/bills/'+encodeURIComponent(bill.id)+'/settle',{method:'POST',body:JSON.stringify({amount:cleanAmount,date})});await refreshFinance()}catch(err){$('#finance-message').textContent=err.message}});
+document.addEventListener('click',async e=>{
+  const delBillBtn=e.target.closest('[data-del-bill]');
+  if(delBillBtn&&canWrite()){
+    const bId=delBillBtn.dataset.delBill;
+    const bObj=bills.find(x=>x.id===bId);
+    const bDesc=bObj ? bObj.description : 'este título';
+    if(!confirm(`Deseja realmente excluir o título financeiro "${bDesc}"?`))return;
+    try{
+      await api('/bills/'+encodeURIComponent(bId),{method:'DELETE'});
+      await refreshFinance();
+    }catch(err){
+      alert('Erro ao excluir título: '+(err.message||err));
+    }
+    return;
+  }
+  const el=e.target.closest('[data-settle]');if(!el||!canWrite())return;
+  const bill=bills.find(x=>x.id===el.dataset.settle);if(!bill)return;
+  const amount=prompt('Valor da baixa em reais (até '+((bill.cents-bill.settled_cents)/100).toFixed(2)+')');
+  if(amount===null)return;
+  const date=prompt('Data da baixa AAAA-MM-DD',new Date().toISOString().slice(0,10));
+  if(date===null)return;
+  const cleanAmount=String(amount).trim().replace(',','.');
+  try{
+    await api('/bills/'+encodeURIComponent(bill.id)+'/settle',{method:'POST',body:JSON.stringify({amount:cleanAmount,date})});
+    await refreshFinance();
+  }catch(err){
+    $('#finance-message').textContent=err.message;
+  }
+});
 const oldStart=start;start=async function(){await oldStart();if(user){if($('#bill-competence'))$('#bill-competence').value=localIsoMonth();if($('#bill-due'))$('#bill-due').value=localIsoDate();if($('#customer-date')&&!$('#customer-date').value)$('#customer-date').value=localIsoDate();if($('#contract-signed-date')&&!$('#contract-signed-date').value)$('#contract-signed-date').value=localIsoDate();if($('#cadastros-filter-month'))$('#cadastros-filter-month').value='';await refreshFinance()}};
 
 // v0.4 read-only cash activity and internal settlement reconciliation.
@@ -1582,9 +1646,10 @@ async function refreshProductivity(){if(!user)return;try{
   </div>
  `:'<p class="muted" style="padding:16px;text-align:center;">Nenhum profissional cadastrado na banca ainda.</p>';
 
- if($('#prod-pro')) $('#prod-pro').innerHTML=(Array.isArray(pros)?pros:(Array.isArray(pros?.professionals)?pros.professionals:[])).map(p=>`<option value="${esc(p.id)}">${esc(p.name)} · ${fmt(p.hourly_cost_cents)}/h</option>`).join('');
- if($('#prod-contract')) $('#prod-contract').innerHTML=contracts.map(p=>`<option value="${esc(p.id)}">${esc(p.label)}</option>`).join('');
- if($('#ts-invite-pro')) $('#ts-invite-pro').innerHTML=(Array.isArray(pros)?pros:(Array.isArray(pros?.professionals)?pros.professionals:[])).map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');
+ const prosList = (Array.isArray(pros)?pros:(Array.isArray(pros?.professionals)?pros.professionals:[]));
+ if($('#prod-pro')) $('#prod-pro').innerHTML=prosList.length ? prosList.map(p=>`<option value="${esc(p.id)}">${esc(p.name)} · ${fmt(p.hourly_cost_cents)}/h</option>`).join('') : '<option value="" disabled selected>Nenhum advogado cadastrado na equipe</option>';
+ if($('#prod-contract')) $('#prod-contract').innerHTML=contracts.length ? contracts.map(p=>`<option value="${esc(p.id)}">${esc(p.label)}</option>`).join('') : '<option value="" disabled selected>Nenhum contrato cadastrado (Cadastre na Base de Contratos)</option>';
+ if($('#ts-invite-pro')) $('#ts-invite-pro').innerHTML=prosList.length ? prosList.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('') : '<option value="" disabled selected>Nenhum advogado cadastrado na equipe</option>';
  if($('#prod-date')&&!$('#prod-date').value){
   $('#prod-date').value=localIsoDate();
  }
@@ -8066,8 +8131,8 @@ function openContractEditModal(contractId) {
   $('#edit-ct-fee-type').value = fee;
   $('#edit-ct-value').value = (ct.contract_value && ct.contract_value > 0) ? Number(ct.contract_value).toFixed(2) : '';
   $('#edit-ct-origin').value = (ct.origin === 'marketing' || ct.origin === 'mkt') ? 'marketing' : 'atendimento';
+  updateContractEditSuborigins(ct.suborigin || '');
   $('#edit-ct-signed-date').value = ct.signed_date ? ct.signed_date.slice(0, 10) : localIsoDate();
-  $('#edit-ct-suborigin').value = ct.suborigin || 'indicacao_cliente';
   $('#edit-ct-msg').textContent = '';
   modal.showModal();
 }

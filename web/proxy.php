@@ -1652,6 +1652,20 @@ if (strpos($ep_clean, 'productivity/professionals') === 0 && $method === 'DELETE
         exit;
     }
 
+    // Exclusão de Conta: /api/accounts/{id}
+    if (strpos($ep_clean, 'accounts/') === 0 && ($method === 'DELETE' || ($method === 'POST' && isset($_GET['_method']) && $_GET['_method'] === 'DELETE'))) {
+        $acc_id = substr($ep_clean, strlen('accounts/'));
+        $cur_accs = $get_accounts();
+        $new_accs = array_values(array_filter($cur_accs, function($a) use ($acc_id) {
+            return $a['id'] !== $acc_id;
+        }));
+        @file_put_contents($accounts_file, json_encode($new_accs, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
+        http_response_code(200);
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode(['ok' => true, 'message' => 'Conta removida com sucesso.'], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
     // ==========================================
     // 1.3 GESTÃO PERSISTENTE DE TÍTULOS FINANCEIROS (BILLS)
     // ==========================================
@@ -1680,6 +1694,20 @@ if (strpos($ep_clean, 'productivity/professionals') === 0 && $method === 'DELETE
         http_response_code(200);
         header('Content-Type: application/json; charset=utf-8');
         echo json_encode(['ok' => true, 'message' => 'Título baixado com sucesso.'], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    // Exclusão de Título: /api/bills/{id}
+    if (strpos($ep_clean, 'bills/') === 0 && strpos($ep_clean, '/settle') === false && ($method === 'DELETE' || ($method === 'POST' && isset($_GET['_method']) && $_GET['_method'] === 'DELETE'))) {
+        $b_id = substr($ep_clean, strlen('bills/'));
+        $cur_bills = $get_bills();
+        $new_bills = array_values(array_filter($cur_bills, function($b) use ($b_id) {
+            return $b['id'] !== $b_id;
+        }));
+        @file_put_contents($bills_file, json_encode($new_bills, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
+        http_response_code(200);
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode(['ok' => true, 'message' => 'Título removido com sucesso.'], JSON_UNESCAPED_UNICODE);
         exit;
     }
 
