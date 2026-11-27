@@ -1,12 +1,17 @@
 <IfModule mod_rewrite.c>
     RewriteEngine On
     RewriteBase /
+    DirectoryIndex index.html index.php
 
     # Preserva cabecalho Authorization no PHP FastCGI/LiteSpeed
     RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
 
     # Roteia requisições da API para o proxy.php
     RewriteRule ^api/(.*)$ proxy.php?endpoint=$1 [QSA,L]
+
+    # Exceções explícitas para diretórios físicos do Manual e Time Studio
+    RewriteRule ^manual(/.*)?$ - [L]
+    RewriteRule ^timestudio(/.*)?$ - [L]
 
     # Permite acesso direto aos arquivos físicos existentes (HTML, CSS, JS, Imagens, Manifest)
     RewriteCond %{REQUEST_FILENAME} -f [OR]
@@ -29,3 +34,21 @@
     Header always set X-Frame-Options "SAMEORIGIN"
     Header always set Referrer-Policy "strict-origin-when-cross-origin"
 </IfModule>
+
+# Desativar cache de arquivos sensiveis, PWA Service Worker e API
+<FilesMatch "\.(json|php)$|^sw\.js$">
+    Header set Cache-Control "no-store, no-cache, must-revalidate, max-age=0"
+    Header set Pragma "no-cache"
+    Header set Expires "0"
+</FilesMatch>
+
+# Bloquear download direto de bancos JSON locais via navegador (acesso apenas via proxy.php)
+<FilesMatch "(_data\.json|custom_areas\.json|timestudio_invites\.json|deleted_entries\.json)$">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order deny,allow
+        Deny from all
+    </IfModule>
+</FilesMatch>

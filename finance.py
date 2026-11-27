@@ -117,6 +117,27 @@ def setup(app, db, auth, editor, utc):
             c.execute(text('INSERT INTO customers (id,office_id,name,created_at) VALUES (:id,:o,:name,:created)'),{'id':ident,'o':u['office_id'],'name':data.name.strip(),'created':created_iso})
             event(c,u,'customer.create',ident)
         return {'id':ident}
+    @app.put('/api/customers/{id}')
+    def update_customer(id:str,data:CustomerIn,u=Depends(editor)):
+        with db() as c:
+            row = c.execute(text('SELECT id FROM customers WHERE id=:id AND office_id=:o'),{'id':id,'o':u['office_id']}).first()
+            if not row: raise HTTPException(404, 'Cliente nao encontrado')
+            created_iso = (data.date + 'T12:00:00+00:00') if (data.date and len(data.date.strip()) == 10) else None
+            if created_iso:
+                c.execute(text('UPDATE customers SET name=:n, created_at=:c WHERE id=:id AND office_id=:o'),{'id':id,'o':u['office_id'],'n':data.name.strip(),'c':created_iso})
+            else:
+                c.execute(text('UPDATE customers SET name=:n WHERE id=:id AND office_id=:o'),{'id':id,'o':u['office_id'],'n':data.name.strip()})
+            event(c,u,'customer.update',id)
+        return {'id':id,'name':data.name.strip()}
+    @app.delete('/api/customers/{id}')
+    def delete_customer(id:str,u=Depends(editor)):
+        with db() as c:
+            row = c.execute(text('SELECT id FROM customers WHERE id=:id AND office_id=:o'),{'id':id,'o':u['office_id']}).first()
+            if not row: raise HTTPException(404, 'Cliente nao encontrado')
+            c.execute(text('DELETE FROM contracts WHERE customer_id=:id AND office_id=:o'),{'id':id,'o':u['office_id']})
+            c.execute(text('DELETE FROM customers WHERE id=:id AND office_id=:o'),{'id':id,'o':u['office_id']})
+            event(c,u,'customer.delete',id)
+        return {'ok':True,'id':id}
     @app.get('/api/contracts')
     def contracts(month:str|None=None,u=Depends(auth)):
         with db() as c:
@@ -165,6 +186,36 @@ def setup(app, db, auth, editor, utc):
             c.execute(text('INSERT INTO contracts (id,office_id,customer_id,label,fee_type,origin,suborigin,signed_date,created_at,contract_value_cents) VALUES (:id,:o,:customer,:label,:type,:origin,:suborigin,:signed,:created,:val_cents)'),{'id':ident,'o':u['office_id'],'customer':data.customer_id,'label':data.label.strip(),'type':data.fee_type,'origin':clean_origin,'suborigin':clean_suborigin,'signed':s_date,'created':created_iso,'val_cents':val_cents})
             event(c,u,'contract.create',ident)
         return {'id':ident}
+    @app.put('/api/contracts/{id}')
+    def update_contract(id:str,data:ContractIn,u=Depends(editor)):
+        if data.fee_type not in ('fixo','recorrente','exito','sucumbencial','misto'):raise HTTPException(422,'Modalidade invalida')
+        clean_origin = data.origin.strip().lower() if data.origin else 'atendimento'
+        if clean_origin not in ('marketing', 'atendimento'): clean_origin = 'atendimento'
+        clean_suborigin = data.suborigin.strip()[:80] if (data.suborigin and data.suborigin.strip()) else None
+        s_date = data.signed_date if (data.signed_date and len(data.signed_date.strip()) == 10) else datetime.date.today().isoformat()
+        val_cents = 0
+        if data.contract_value_cents is not None and data.contract_value_cents >= 0:
+            val_cents = int(data.contract_value_cents)
+        elif data.contract_value is not None and data.contract_value >= 0:
+            try:
+                val_cents = cents(data.contract_value)
+            except Exception:
+                val_cents = int(round(float(data.contract_value) * 100))
+        with db() as c:
+            row = c.execute(text('SELECT id FROM contracts WHERE id=:id AND office_id=:o'),{'id':id,'o':u['office_id']}).first()
+            if not row: raise HTTPException(404, 'Contrato nao encontrado')
+            if not c.execute(text('SELECT 1 FROM customers WHERE id=:id AND office_id=:o'),{'id':data.customer_id,'o':u['office_id']}).first():raise HTTPException(422,'Cliente nao pertence ao escritorio')
+            c.execute(text('UPDATE contracts SET customer_id=:customer,label=:label,fee_type=:type,origin=:origin,suborigin=:suborigin,signed_date=:signed,contract_value_cents=:val_cents WHERE id=:id AND office_id=:o'),{'id':id,'o':u['office_id'],'customer':data.customer_id,'label':data.label.strip(),'type':data.fee_type,'origin':clean_origin,'suborigin':clean_suborigin,'signed':s_date,'val_cents':val_cents})
+            event(c,u,'contract.update',id)
+        return {'id':id,'label':data.label.strip()}
+    @app.delete('/api/contracts/{id}')
+    def delete_contract(id:str,u=Depends(editor)):
+        with db() as c:
+            row = c.execute(text('SELECT id FROM contracts WHERE id=:id AND office_id=:o'),{'id':id,'o':u['office_id']}).first()
+            if not row: raise HTTPException(404, 'Contrato nao encontrado')
+            c.execute(text('DELETE FROM contracts WHERE id=:id AND office_id=:o'),{'id':id,'o':u['office_id']})
+            event(c,u,'contract.delete',id)
+        return {'ok':True,'id':id}
     @app.get('/api/bills')
     def bills(u=Depends(auth)):
         with db() as c:
