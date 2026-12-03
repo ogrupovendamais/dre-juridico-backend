@@ -585,6 +585,131 @@ if ($ep_clean === 'timestudio/approvals' || strpos($ep_clean, 'timestudio/approv
     exit;
 }
 
+// 0.7 /api/timestudio/heartbeat e /api/timestudio/live (Monitoramento de Timer em Tempo Real)
+if ($ep_clean === 'timestudio/heartbeat' && $method === 'POST') {
+    $input = $get_request_json();
+    $server_now_ms = (int)round(microtime(true) * 1000);
+    $pro_id = trim((string)($input['professional_id'] ?? ''));
+    $pro_email = strtolower(trim((string)($input['professional_email'] ?? ($current_sess['email'] ?? ''))));
+    $pro_name = trim((string)($input['professional_name'] ?? ($current_sess['name'] ?? 'Advogado(a)')));
+
+    if (empty($pro_id)) {
+        $pro_id = !empty($pro_email) ? ('em_' . md5($pro_email)) : ('pro_' . md5($pro_name));
+    }
+
+    $state = strtolower(trim((string)($input['state'] ?? 'stopped')));
+    if (!in_array($state, ['running', 'paused', 'stopped'], true)) {
+        $state = 'stopped';
+    }
+
+    $client_now_ms = isset($input['client_now_ms']) ? (float)$input['client_now_ms'] : 0;
+    $started_at_ms = isset($input['started_at_ms']) ? (float)$input['started_at_ms'] : 0;
+    if ($state === 'running' && $started_at_ms > 0 && $client_now_ms > 0) {
+        $offset = $server_now_ms - $client_now_ms;
+        $started_at_ms = round($started_at_ms + $offset);
+    } elseif ($state !== 'running') {
+        $started_at_ms = 0;
+    }
+
+    $acc_ms = ($state === 'stopped') ? 0 : max(0, (int)round((float)($input['accumulated_ms'] ?? 0)));
+
+    $timers = dre_collection_get_all('active_timers');
+    $record = [
+        'id' => $pro_id,
+        'professional_id' => $pro_id,
+        'professional_name' => $pro_name,
+        'professional_email' => $pro_email,
+        'state' => $state,
+        'contract_id' => (string)($input['contract_id'] ?? ''),
+        'contract_label' => trim((string)($input['contract_label'] ?? '')),
+        'stage_id' => $input['stage_id'] ?? null,
+        'activity_type' => trim((string)($input['activity_type'] ?? '')),
+        'description' => trim((string)($input['description'] ?? '')),
+        'started_at_ms' => (int)$started_at_ms,
+        'accumulated_ms' => $acc_ms,
+        'updated_at_ms' => $server_now_ms,
+        'updated_at' => date('Y-m-d H:i:s'),
+    ];
+
+    $found = false;
+    foreach ($timers as &$t) {
+        if (($t['professional_id'] ?? '') === $pro_id || (!empty($pro_email) && strtolower($t['professional_email'] ?? '') === $pro_email)) {
+            $t = $record;
+            $found = true;
+            break;
+        }
+    }
+    if (!$found) {
+        array_unshift($timers, $record);
+    }
+    dre_collection_save_all('active_timers', $timers);
+
+    http_response_code(200);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode(['ok' => true, 'server_now_ms' => $server_now_ms, 'timer' => $record], JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
+if ($ep_clean === 'timestudio/live' && $method === 'GET') {
+    $server_now_ms = (int)round(microtime(true) * 1000);
+    $timers = dre_collection_get_all('active_timers');
+    $pros = dre_collection_get_all('professionals');
+
+    // Indexa timers por professional_id e nome
+    $by_id = [];
+    foreach ($timers as $t) {
+        $pid = (string)($t['professional_id'] ?? $t['id'] ?? '');
+        if ($pid !== '') $by_id[$pid] = $t;
+    }
+
+    // Garante que todos os profissionais cadastrados na equipe apareçam no radar
+    $merged = [];
+    $seen_ids = [];
+    foreach ($timers as $t) {
+        $pid = (string)($t['professional_id'] ?? $t['id'] ?? '');
+        if ($pid === '' || isset($seen_ids[$pid])) continue;
+        $seen_ids[$pid] = true;
+        $merged[] = $t;
+    }
+    foreach ($pros as $p) {
+        $pid = (string)($p['id'] ?? $p['professional_id'] ?? '');
+        if ($pid === '' || isset($seen_ids[$pid])) continue;
+        $seen_ids[$pid] = true;
+        $merged[] = [
+            'id' => $pid,
+            'professional_id' => $pid,
+            'professional_name' => $p['name'] ?? 'Advogado(a)',
+            'professional_email' => $p['email'] ?? '',
+            'role' => $p['role'] ?? 'Associado(a)',
+            'state' => 'offline',
+            'contract_id' => '',
+            'contract_label' => '',
+            'activity_type' => '',
+            'description' => '',
+            'started_at_ms' => 0,
+            'accumulated_ms' => 0,
+            'updated_at_ms' => 0,
+        ];
+    }
+
+    // Ordena: running primeiro, depois paused, depois stopped/offline
+    $order_map = ['running' => 0, 'paused' => 1, 'stopped' => 2, 'offline' => 3];
+    usort($merged, function($a, $b) use ($order_map) {
+        $oa = $order_map[$a['state'] ?? 'offline'] ?? 3;
+        $ob = $order_map[$b['state'] ?? 'offline'] ?? 3;
+        if ($oa !== $ob) return $oa <=> $ob;
+        return ($b['updated_at_ms'] ?? 0) <=> ($a['updated_at_ms'] ?? 0);
+    });
+
+    http_response_code(200);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode([
+        'server_now_ms' => $server_now_ms,
+        'timers' => $merged,
+    ], JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
 // ==========================================
 // GESTÃO PERSISTENTE DO TIME E APONTAMENTOS (TIME STUDIO & PRODUTIVIDADE)
 // ==========================================

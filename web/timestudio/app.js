@@ -197,10 +197,65 @@
     }
   }
 
+  let heartbeatInterval = null;
+
+  function sendTimerHeartbeat(st, useBeacon = false) {
+    try {
+      const token = localStorage.getItem('timestudio_token');
+      if (!token || !navigator.onLine) return;
+      const curUser = user || JSON.parse(localStorage.getItem('timestudio_user') || 'null');
+      const ctObj = (contracts || []).find(c => String(c.id) === String(st.contractId || ''));
+      const payload = {
+        professional_id: curUser?.id || '',
+        professional_name: curUser?.name || 'Advogado(a)',
+        professional_email: curUser?.email || '',
+        state: st.state || 'stopped',
+        contract_id: st.contractId || '',
+        contract_label: ctObj ? (ctObj.label || ctObj.name || '') : '',
+        stage_id: st.stageId || null,
+        activity_type: st.activityType || '',
+        description: (st.description || '').slice(0, 180),
+        started_at_ms: Number(st.startedAt || 0),
+        accumulated_ms: Number(st.accumulatedMs || 0),
+        client_now_ms: Date.now()
+      };
+      if (useBeacon && navigator.sendBeacon) {
+        const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
+        navigator.sendBeacon(API_BASE + '/heartbeat', blob);
+        return;
+      }
+      api('/heartbeat', { method: 'POST', body: JSON.stringify(payload) }).catch(() => {});
+    } catch {}
+  }
+
   function saveTimerState(st) {
     localStorage.setItem('timestudio_timer', JSON.stringify(st));
     renderTimerUI();
+    sendTimerHeartbeat(st);
+    if (st.state === 'running') {
+      if (!heartbeatInterval) {
+        heartbeatInterval = setInterval(() => {
+          const cur = getTimerState();
+          if (cur.state === 'running') {
+            sendTimerHeartbeat(cur);
+          } else if (heartbeatInterval) {
+            clearInterval(heartbeatInterval);
+            heartbeatInterval = null;
+          }
+        }, 25000);
+      }
+    } else if (heartbeatInterval) {
+      clearInterval(heartbeatInterval);
+      heartbeatInterval = null;
+    }
   }
+
+  window.addEventListener('pagehide', () => {
+    const cur = getTimerState();
+    if (cur.state === 'running' || cur.state === 'paused') {
+      sendTimerHeartbeat(cur, true);
+    }
+  });
 
   function formatTime(ms) {
     const totalSecs = Math.floor(ms / 1000);
@@ -285,6 +340,18 @@
     }
 
     // Interval loop com Lembrete Anti-Esquecimento e Título Dinâmico
+    if (st.state === 'running' && !heartbeatInterval) {
+      sendTimerHeartbeat(st);
+      heartbeatInterval = setInterval(() => {
+        const cur = getTimerState();
+        if (cur.state === 'running') {
+          sendTimerHeartbeat(cur);
+        } else if (heartbeatInterval) {
+          clearInterval(heartbeatInterval);
+          heartbeatInterval = null;
+        }
+      }, 25000);
+    }
     if (st.state === 'running' && !timerInterval) {
       timerInterval = setInterval(() => {
         const cur = getTimerState();

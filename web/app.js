@@ -1654,6 +1654,7 @@ async function refreshProductivity(){if(!user)return;try{
   $('#prod-date').value=localIsoDate();
  }
  if($('#prod-status')) $('#prod-status').textContent='';
+ await refreshLiveTeamTimers();
  await refreshTimeStudioAdmin();
  await refreshRecentWorklogs();
  }catch(err){console.error('refreshProductivity error:',err);$('#prod-status').textContent='Erro no relatório: '+err.message;}}
@@ -8252,3 +8253,148 @@ document.addEventListener('click', ev => {
     return;
   }
 });
+
+// ==========================================
+// EQUIPE AO VIVO — MONITORAMENTO DE TIMER EM TEMPO REAL
+// ==========================================
+let _liveTeamServerOffsetMs = 0;
+let _liveTeamTickInterval = null;
+let _liveTeamPollInterval = null;
+
+function formatLiveHMS(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = s % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
+}
+
+function tickLiveTeamClocks() {
+  const clocks = document.querySelectorAll('.live-timer-clock[data-state="running"]');
+  if (!clocks.length) return;
+  const serverNow = Date.now() + _liveTeamServerOffsetMs;
+  clocks.forEach(el => {
+    const started = Number(el.dataset.started || 0);
+    const acc = Number(el.dataset.acc || 0);
+    const elapsed = (started > 0 ? Math.max(0, serverNow - started) : 0) + acc;
+    el.textContent = formatLiveHMS(elapsed);
+  });
+}
+
+async function refreshLiveTeamTimers() {
+  if (!user) return;
+  const grid = $('#live-team-grid');
+  const badge = $('#live-team-badge');
+  if (!grid) return;
+
+  try {
+    const res = await api('/timestudio/live');
+    const serverNow = Number(res?.server_now_ms || Date.now());
+    _liveTeamServerOffsetMs = serverNow - Date.now();
+    const timers = Array.isArray(res?.timers) ? res.timers : [];
+
+    const runningCount = timers.filter(t => t.state === 'running' && (serverNow - Number(t.updated_at_ms || 0)) <= 180000).length;
+    const pausedCount = timers.filter(t => t.state === 'paused').length;
+
+    if (badge) {
+      if (runningCount > 0) {
+        badge.style.background = '#dcfce7';
+        badge.style.color = '#15803d';
+        badge.innerHTML = `<span class="dre-live-dot"></span> ${runningCount} em atividade agora${pausedCount ? ` · ${pausedCount} em pausa` : ''}`;
+      } else if (pausedCount > 0) {
+        badge.style.background = '#fef3c7';
+        badge.style.color = '#92400e';
+        badge.innerHTML = `⏸️ ${pausedCount} em pausa`;
+      } else {
+        badge.style.background = '#f1f5f9';
+        badge.style.color = '#64748b';
+        badge.innerHTML = `⚪ 0 em atividade agora`;
+      }
+    }
+
+    if (timers.length === 0) {
+      grid.innerHTML = `
+        <div style="padding:18px;text-align:center;color:#64748b;background:#f8fafc;border:1px dashed #cbd5e1;border-radius:10px;font-size:12.5px;">
+          Nenhum associado cadastrado ou com cronômetro iniciado ainda. Quando um advogado iniciar o timer no <strong>Time Studio PWA</strong>, ele aparecerá aqui ao vivo.
+        </div>
+      `;
+    } else {
+      grid.innerHTML = `<div style="display:grid;grid-template-columns:repeat(auto-fill, minmax(290px, 1fr));gap:12px;">` + timers.map(t => {
+        const st = t.state || 'offline';
+        const updatedMs = Number(t.updated_at_ms || 0);
+        const stale = (st === 'running' && updatedMs > 0 && (serverNow - updatedMs) > 180000);
+        const startedMs = Number(t.started_at_ms || 0);
+        const accMs = Number(t.accumulated_ms || 0);
+        const initialMs = (st === 'running' && startedMs > 0 ? Math.max(0, serverNow - startedMs) : 0) + accMs;
+
+        let border = '#e2e8f0';
+        let bg = '#fff';
+        let statusPill = '<span style="font-size:11px;font-weight:700;padding:3px 8px;border-radius:12px;background:#f1f5f9;color:#64748b;">⚪ Offline</span>';
+        let clockColor = '#64748b';
+
+        if (st === 'running' && !stale) {
+          border = '#86efac';
+          bg = '#f0fdf4';
+          statusPill = '<span style="font-size:11px;font-weight:700;padding:3px 8px;border-radius:12px;background:#dcfce7;color:#15803d;display:inline-flex;align-items:center;gap:5px;"><span class="dre-live-dot" style="width:7px;height:7px;"></span> Em andamento</span>';
+          clockColor = '#15803d';
+        } else if (st === 'running' && stale) {
+          border = '#fca5a5';
+          bg = '#fef2f2';
+          statusPill = '<span style="font-size:11px;font-weight:700;padding:3px 8px;border-radius:12px;background:#fee2e2;color:#b91c1c;">⚠️ Sinal interrompido</span>';
+          clockColor = '#b91c1c';
+        } else if (st === 'paused') {
+          border = '#fde68a';
+          bg = '#fffbeb';
+          statusPill = '<span style="font-size:11px;font-weight:700;padding:3px 8px;border-radius:12px;background:#fef3c7;color:#92400e;">⏸️ Em pausa</span>';
+          clockColor = '#b45309';
+        }
+
+        const ctText = t.contract_label || (t.contract_id ? `Contrato #${t.contract_id}` : 'Sem contrato selecionado');
+        const actText = t.activity_type || '';
+        const descText = t.description || '';
+        const initials = (t.professional_name || 'A').trim().charAt(0).toUpperCase();
+
+        return `
+          <div style="border:1px solid ${border};background:${bg};border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:8px;box-shadow:0 1px 3px rgba(0,0,0,0.04);">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+              <div style="display:flex;align-items:center;gap:9px;min-width:0;">
+                <span style="width:32px;height:32px;border-radius:50%;background:var(--brand-navy,#010E38);color:#fff;font-weight:800;font-size:13px;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;">${esc(initials)}</span>
+                <div style="min-width:0;">
+                  <strong style="display:block;font-size:13.5px;color:#0f172a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(t.professional_name || 'Advogado(a)')}</strong>
+                  <span style="font-size:11px;color:#64748b;">${esc(t.role || 'Associado(a)')}</span>
+                </div>
+              </div>
+              ${statusPill}
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:baseline;padding:6px 10px;background:rgba(255,255,255,0.8);border-radius:8px;border:1px solid rgba(203,213,225,0.6);">
+              <span style="font-size:11px;color:#64748b;font-weight:600;">Tempo ativo</span>
+              <span class="live-timer-clock" data-state="${st === 'running' && !stale ? 'running' : esc(st)}" data-started="${startedMs}" data-acc="${accMs}" style="font-family:var(--font-mono,monospace);font-size:18px;font-weight:800;color:${clockColor};letter-spacing:0.5px;">${st === 'offline' || st === 'stopped' ? '00:00:00' : formatLiveHMS(initialMs)}</span>
+            </div>
+            ${(st === 'running' || st === 'paused') ? `
+              <div style="font-size:11.5px;color:#334155;line-height:1.4;">
+                <div style="font-weight:700;color:var(--brand-navy,#010E38);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="${esc(ctText)}">📁 ${esc(ctText)}</div>
+                ${actText ? `<div style="color:#0284c7;font-weight:600;margin-top:2px;">⚖️ ${esc(actText)}</div>` : ''}
+                ${descText ? `<div style="color:#64748b;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="${esc(descText)}">📝 ${esc(descText)}</div>` : ''}
+              </div>
+            ` : `<div style="font-size:11.5px;color:#94a3b8;">Aguardando início do cronômetro no Time Studio.</div>`}
+          </div>
+        `;
+      }).join('') + `</div>`;
+    }
+
+    if (!_liveTeamTickInterval) {
+      _liveTeamTickInterval = setInterval(tickLiveTeamClocks, 1000);
+    }
+    if (!_liveTeamPollInterval) {
+      _liveTeamPollInterval = setInterval(() => {
+        if (!document.hidden && user && (user.role === 'admin' || user.role === 'support')) {
+          refreshLiveTeamTimers();
+        }
+      }, 12000);
+    }
+  } catch (err) {
+    console.warn('Erro ao carregar Equipe Ao Vivo:', err);
+  }
+}
+
+$('#btn-refresh-live-team')?.addEventListener('click', refreshLiveTeamTimers);

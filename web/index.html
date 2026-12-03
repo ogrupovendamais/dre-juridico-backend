@@ -6897,6 +6897,38 @@ html.dark-mode div[style*="background:#fefce8"],
       <div id="prod-contracts"></div>
     </div>
 
+    <!-- Seção Tempo Real: Monitoramento de Timer da Equipe Remota (Equipe Ao Vivo) -->
+    <div class="prod-section-card" id="live-team-timers-card" style="border-left:4px solid #16a34a;">
+      <style>
+        @keyframes dreLivePulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.45; transform: scale(1.25); } }
+        .dre-live-dot { width:9px;height:9px;border-radius:50%;background:#16a34a;display:inline-block;animation:dreLivePulse 1.6s ease-in-out infinite; }
+      </style>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;flex-wrap:wrap;gap:10px;border-bottom:1px solid #e2e8f0;padding-bottom:12px;">
+        <div>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <span style="display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;background:#dcfce7;color:#16a34a;border-radius:6px;">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+            </span>
+            <h3 class="prod-section-title" style="margin:0;font-size:16px;font-weight:800;">Equipe Ao Vivo · Timer em Tempo Real</h3>
+            <span id="live-team-badge" class="pill" style="font-size:11px;font-weight:700;background:#dcfce7;color:#15803d;display:inline-flex;align-items:center;gap:6px;">
+              <span class="dre-live-dot"></span> 0 em atividade agora
+            </span>
+          </div>
+          <p style="margin:4px 0 0 0;font-size:12.5px;color:#64748b;">
+            Acompanhe em tempo real os associados externos com o cronômetro do Time Studio ativo ou em pausa.
+          </p>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <button type="button" id="btn-refresh-live-team" class="btn secondary" style="padding:6px 12px;font-size:12px;min-height:32px;font-weight:700;">
+            🔄 Atualizar Agora
+          </button>
+        </div>
+      </div>
+      <div id="live-team-grid">
+        <p class="muted" style="font-size:12.5px;">Carregando status da equipe em tempo real...</p>
+      </div>
+    </div>
+
     <!-- Seção de Horas por Profissional & Gestão da Equipe -->
     <div class="prod-section-card" id="prod-professionals-section">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;flex-wrap:wrap;gap:10px;border-bottom:1px solid #e2e8f0;padding-bottom:12px;">
@@ -8698,7 +8730,7 @@ html.dark-mode div[style*="background:#fefce8"],
   </form>
 </dialog>
 
-<script src="app.js?v=20261127_v8"></script><dialog id="pwa-install-dialog" style="border:1px solid #cbd5e1;border-radius:14px;padding:22px;max-width:440px;width:92%;background:#fff;box-shadow:0 16px 40px rgba(1,14,56,0.25);">
+<script src="app.js?v=20261203_v9"></script><dialog id="pwa-install-dialog" style="border:1px solid #cbd5e1;border-radius:14px;padding:22px;max-width:440px;width:92%;background:#fff;box-shadow:0 16px 40px rgba(1,14,56,0.25);">
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
     <strong style="font-size:16px;color:#010E38;display:flex;align-items:center;gap:8px;"><span style="display:inline-flex;align-items:center;color:#0284c7;"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg></span> Instalar Aplicativo</strong>
     <button type="button" id="close-install-dialog" style="background:none;border:none;font-size:22px;cursor:pointer;color:#64748b;">&times;</button>
