@@ -257,9 +257,20 @@ function render(){
   
   $('#diagnostics').innerHTML=`<p>Margem: <strong>${t.margem===null?'Não disponível':t.margem.toFixed(1).replace('.',',')+'%'}</strong></p><p>Custos / receita: <strong>${t.receita?(t.custo/t.receita*100).toFixed(1).replace('.',',')+'%':'Não disponível'}</strong></p><p>Despesas / receita: <strong>${t.receita?(t.despesa/t.receita*100).toFixed(1).replace('.',',')+'%':'Não disponível'}</strong></p><p>Não inclui contas a receber, tributos, repasses nem conciliação.</p>`;
 }
+function getDeduplicatedNatures(list) {
+  const seen = new Set();
+  return (Array.isArray(list) ? list : []).filter(n => {
+    if (!n || !n.name) return false;
+    const key = (n.group_id || '') + '|' + String(n.name).trim().toLowerCase();
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 function getEntryNatureName(e) {
-  if (!e || !e.nature_id || typeof naturesList === 'undefined') return '';
-  const n = naturesList.find(x => String(x.id) === String(e.nature_id));
+  if (!e || !e.nature_id || typeof operationNatures === 'undefined' || !Array.isArray(operationNatures)) return '';
+  const n = operationNatures.find(x => String(x.id) === String(e.nature_id));
   return n ? n.name : '';
 }
 
@@ -289,9 +300,10 @@ function getFilteredEntries() {
 
 function populateEntriesNatureFilter() {
   const sel = $('#entries-nature');
-  if (!sel || typeof naturesList === 'undefined' || !Array.isArray(naturesList)) return;
+  if (!sel || typeof operationNatures === 'undefined' || !Array.isArray(operationNatures)) return;
   const prev = sel.value;
-  const active = naturesList.filter(n => n && n.is_active).slice().sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+  const active = getDeduplicatedNatures(operationNatures.filter(n => n && n.is_active))
+    .sort((a, b) => (a.name || '').localeCompare(b.name || ''));
   sel.innerHTML = '<option value="">Todas as naturezas</option>' + active.map(n => `<option value="${esc(n.id)}">${esc(n.name)}</option>`).join('');
   if (prev) sel.value = prev;
 }
@@ -3113,7 +3125,7 @@ function renderNatureOptionsHtml(naturesList, selectedId, placeholder = 'Selecio
 function populateNatureSelects() {
   const currentKind = $('#f-tipo')?.value || 'receita';
   const targetType = getEffectiveNatureOperationType(currentKind);
-  const nList = Array.isArray(operationNatures) ? operationNatures : [];
+  const nList = getDeduplicatedNatures(operationNatures);
   const entryNatures = nList.filter(n => n && n.is_active && n.operation_type === targetType);
   
   if ($('#f-nature')) {
