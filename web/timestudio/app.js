@@ -1059,7 +1059,7 @@
         $('#timer-contract').disabled = true;
       }
       if ($('#timer-stage')) {
-        $('#timer-stage').innerHTML = '<option value="" selected disabled>Cadastre um contrato no painel primeiro</option>';
+        $('#timer-stage').innerHTML = '<option value="" selected disabled>Selecione um contrato primeiro</option>';
         $('#timer-stage').disabled = true;
       }
       if ($('#manual-contract')) {
@@ -1067,7 +1067,7 @@
         $('#manual-contract').disabled = true;
       }
       if ($('#manual-stage')) {
-        $('#manual-stage').innerHTML = '<option value="" selected disabled>Cadastre um contrato no painel primeiro</option>';
+        $('#manual-stage').innerHTML = '<option value="" selected disabled>Selecione um contrato primeiro</option>';
         $('#manual-stage').disabled = true;
       }
       return;

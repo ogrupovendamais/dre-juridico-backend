@@ -210,7 +210,7 @@ function render(){
         <span style="font-size:26px;display:block;margin-bottom:6px;">📊</span>
         <strong style="color:var(--brand-navy,#010E38);font-size:13.5px;display:block;margin-bottom:4px;">Nenhum lançamento registrado no período</strong>
         <p style="margin:0 0 12px 0;font-size:12px;color:#64748b;line-height:1.4;">Sua base contábil está limpa. Comece adicionando receitas de honorários ou despesas operacionais.</p>
-        <button type="button" class="btn" onclick="document.querySelector('[data-view=\'lancamentos\']')?.click()" style="padding:7px 16px;font-size:12px;display:inline-flex;align-items:center;gap:6px;">
+        <button type="button" class="btn" data-goto="lancamentos" style="padding:7px 16px;font-size:12px;display:inline-flex;align-items:center;gap:6px;">
           <span>+</span> Novo Lançamento
         </button>
       </div>
@@ -524,7 +524,7 @@ function goto(view){
     'acessos-equipe':'Gestão de Acessos & Equipe',
     'auditoria-logs':'Trilha de Auditoria & Compliance',
     'seguranca-conta':'Segurança da Conta & MFA',
-    cadastros:'Base de Clientes e Contratos',
+    cadastros:'Base & Contratos',
     'cadastrar-cliente':'Cadastrar Cliente',
     'novo-contrato':'Novo Contrato de Honorários',
     titulos:'Plano de contas e títulos',
@@ -1304,10 +1304,10 @@ async function refreshManagement(){if(!user)return;try{
       <span style="font-size:16px;">🚀</span>
     </div>
     <div style="display:flex;align-items:baseline;gap:8px;">
-      <strong style="font-size:22px;color:#16a34a;font-weight:900;">${percent(atingPct)}</strong>
-      ${goalCents!=null?`<span class="pill" style="font-size:10px;font-weight:800;background:${atingPct>=100?'#dcfce7;color:#15803d':'#fef3c7;color:#b45309'};">${atingPct>=100?'Meta Superada':'Em Andamento'}</span>`:''}
+      <strong style="font-size:22px;color:${goalCents?'#16a34a':'#64748b'};font-weight:900;">${goalCents?percent(atingPct):'—'}</strong>
+      ${goalCents?`<span class="pill" style="font-size:10px;font-weight:800;background:${atingPct>=100?'#dcfce7;color:#15803d':'#fef3c7;color:#b45309'};">${atingPct>=100?'Meta Superada':'Em Andamento'}</span>`:'<span class="pill" style="font-size:10px;font-weight:700;background:#f1f5f9;color:#64748b;">Sem meta</span>'}
     </div>
-    <div style="font-size:11px;color:#15803d;font-weight:600;margin-top:4px;">${diffCents!=null?(diffCents>=0?'Superávit de +'+cents(diffCents):'Déficit de '+cents(diffCents)):'Sem meta cadastrada'}</div>
+    <div style="font-size:11px;color:${goalCents?(diffCents>=0?'#15803d':'#b91c1c'):'#64748b'};font-weight:600;margin-top:4px;">${goalCents?(diffCents>=0?'Superávit de +'+cents(diffCents):'Déficit de '+cents(diffCents)):'Defina uma meta para acompanhar o atingimento'}</div>
   </article>
 
   <article class="card" style="border-left:4px solid #8b5cf6;padding:14px 16px;border-radius:10px;border:1px solid #e2e8f0;border-left-width:4px;">
@@ -1335,9 +1335,9 @@ async function refreshManagement(){if(!user)return;try{
       </div>
     </div>
     <div style="display:flex;align-items:center;gap:8px;">
-      <span class="pill" style="font-size:12px;font-weight:800;background:${(varPct!=null&&varPct>=0)?'#dcfce7;color:#15803d':'#fee2e2;color:#b91c1c'};padding:6px 14px;border-radius:20px;border:1px solid ${(varPct!=null&&varPct>=0)?'#bbf7d0':'#fecaca'};">
-        ${(varPct!=null&&varPct>=0)?'▲ +':'▼ '}${percent(varPct)} de variação de faturamento
-      </span>
+      ${(!d.mes_anterior || (cur.receita_centavos===0 && old.receita_centavos===0))
+        ? `<span class="pill" style="font-size:12px;font-weight:700;background:#f1f5f9;color:#64748b;padding:6px 14px;border-radius:20px;border:1px solid #cbd5e1;">Sem comparativo anterior</span>`
+        : `<span class="pill" style="font-size:12px;font-weight:800;background:${(varPct!=null&&varPct>=0)?'#dcfce7;color:#15803d':'#fee2e2;color:#b91c1c'};padding:6px 14px;border-radius:20px;border:1px solid ${(varPct!=null&&varPct>=0)?'#bbf7d0':'#fecaca'};">${(varPct!=null&&varPct>=0)?'▲ +':'▼ '}${percent(varPct)} de variação de faturamento</span>`}
     </div>
   </div>
  `;
@@ -1402,7 +1402,10 @@ async function refreshManagement(){if(!user)return;try{
   </div>
  `:'<div style="background:#f8fafc;padding:20px;border-radius:10px;text-align:center;color:#64748b;font-size:13px;border:1px solid #e2e8f0;">Nenhum título atribuído a especialidades neste período. Utilize o formulário abaixo para classificar contratos da banca.</div>';
 
- if($('#manage-specialty')) $('#manage-specialty').innerHTML=(d.especialidades||[]).map(a=>`<option value="${esc(a)}">${esc(a)}</option>`).join('');
+ if($('#manage-specialty')){
+  const specList=(d.especialidades&&d.especialidades.length)?d.especialidades:((typeof availableAreas!=='undefined'?availableAreas:[]).map(a=>typeof a==='string'?a:a.name).filter(Boolean));
+  $('#manage-specialty').innerHTML='<option value="">Selecione a especialidade...</option>'+specList.map(a=>`<option value="${esc(a)}">${esc(a)}</option>`).join('');
+ }
  const classifMap=d.classificacoes||{};
  if($('#manage-contract')) $('#manage-contract').innerHTML=contracts.map(c=>`<option value="${esc(c.id)}">${esc(c.label)}${classifMap[c.id]?' · '+esc(classifMap[c.id]):''}</option>`).join('');
  if($('#manage-target-month')) $('#manage-target-month').value||=d.mes_selecionado||month;
@@ -2227,7 +2230,7 @@ $('#ts-filter-status')?.addEventListener('change',refreshTimeStudioAdmin);
 $('#btn-refresh-approvals')?.addEventListener('click',refreshTimeStudioAdmin);
 
 $('#prod-month')?.addEventListener('change',refreshProductivity);
-$('#btn-prod-cur-month')?.addEventListener('click',()=>{if($('#prod-month')){$('#prod-month').value='2026-10';refreshProductivity();}});
+$('#btn-prod-cur-month')?.addEventListener('click',()=>{if($('#prod-month')){const dt=new Date();$('#prod-month').value=`${dt.getFullYear()}-${String(dt.getMonth()+1).padStart(2,'0')}`;refreshProductivity();}});
 $('#btn-prod-all-months')?.addEventListener('click',()=>{if($('#prod-month')){$('#prod-month').value='';refreshProductivity();}});
 $('#btn-prod-goto-log')?.addEventListener('click',()=>{document.getElementById('prod-forms-container')?.scrollIntoView({behavior:'smooth'});$('#prod-minutes')?.focus();});
 $('#prod-prof-form')?.addEventListener('submit', async e => {
@@ -2792,12 +2795,15 @@ $('#gov-user-form')?.addEventListener('submit',async e=>{
 $('#gov-export')?.addEventListener('click',async()=>{
  if(user?.role!=='admin'||mobile())return;
  try{
-  const r=await fetch('/api/governance/export/entries.csv',{headers:{Authorization:'Bearer '+token}});
-  if(!r.ok)throw Error('Falha ao exportar');
-  const blob=await r.blob();
+  const auditData=await api('/governance/audit');
+  const logs=Array.isArray(auditData)?auditData:(auditData?.logs||[]);
+  const escCsv=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
+  const rows=[['Horário','Responsável','Operação','Alvo'].map(escCsv).join(';')];
+  logs.forEach(l=>rows.push([l.created_at||l.timestamp||'',l.actor||l.user_email||'',l.action||l.operation||'',l.target||l.entity||''].map(escCsv).join(';')));
+  const blob=new Blob(['\ufeff'+rows.join('\n')],{type:'text/csv;charset=utf-8;'});
   const url=URL.createObjectURL(blob);
   const a=document.createElement('a');
-  a.href=url;a.download='lancamentos-dre-juridico.csv';a.click();
+  a.href=url;a.download='trilha-auditoria-dre-juridico.csv';a.click();
   setTimeout(()=>URL.revokeObjectURL(url),2000);
  }catch(err){
   const st=$('#gov-status');if(st)st.textContent=err.message;
@@ -3210,7 +3216,9 @@ function openQuickSubModal(natureId, targetSelectId) {
   activeQuickTargetSelect = targetSelectId;
   const infoEl = $('#quick-sub-parent-info');
   if (infoEl) {
-    infoEl.innerHTML = `Vinculada à Natureza: <strong>${esc(nature.code)} · ${esc(nature.name)}</strong> (${esc(nature.group_name)})`;
+    const grpObj = (dreGroups || []).find(g => g.id === nature.group_id || g.code === nature.group_code);
+    const grpLabel = nature.group_name || grpObj?.name || '';
+    infoEl.innerHTML = `Vinculada à Natureza: <strong>${esc(nature.code)} · ${esc(nature.name)}</strong>${grpLabel ? ` (${esc(grpLabel)})` : ''}`;
   }
   const inputEl = $('#quick-sub-input');
   if (inputEl) inputEl.value = '';
@@ -3472,7 +3480,7 @@ function renderNaturesTable() {
     }
 
     const actions = canWrite() ? `
-      <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;justify-content:center;">
+      <div style="display:flex;gap:4px;flex-wrap:nowrap;align-items:center;justify-content:center;">
         <button type="button" class="btn-action edit" data-edit-nature="${esc(n.id)}" title="Editar dados da natureza">
           <span>✏️</span> Editar
         </button>
@@ -8502,8 +8510,17 @@ $('#btn-refresh-live-team')?.addEventListener('click', refreshLiveTeamTimers);
 // ==========================================
 // ATALHOS DE DESPESAS, GESTÃO DE DESPESAS E EXPORTAÇÃO EXCEL / PDF
 // ==========================================
+$('#r-lanc-entries')?.addEventListener('click', () => {
+  goto('movimentacoes');
+  document.querySelectorAll('[data-ribbon-pane="lancamentos"] .ribbon-btn').forEach(b => b.classList.toggle('active', b.id === 'r-lanc-entries'));
+  setTimeout(() => {
+    const k = $('#entries-kind');
+    if (k && k.value === 'saidas') { k.value = ''; filterEntries(); }
+  }, 60);
+});
 $('#r-lanc-despesas')?.addEventListener('click', () => {
   goto('movimentacoes');
+  document.querySelectorAll('[data-ribbon-pane="lancamentos"] .ribbon-btn').forEach(b => b.classList.toggle('active', b.id === 'r-lanc-despesas'));
   setTimeout(() => {
     const k = $('#entries-kind');
     if (k) { k.value = 'saidas'; filterEntries(); }
@@ -8513,7 +8530,7 @@ $('#r-lanc-despesas')?.addEventListener('click', () => {
 function exportFilteredEntriesExcel() {
   const list = getFilteredEntries().slice().sort((a, b) => (b.data || '').localeCompare(a.data || ''));
   if (!list.length) {
-    alert('Nenhum lançamento encontrado nos filtros atuais para exportar.');
+    requestFeedback22('Nenhum lançamento encontrado nos filtros atuais para exportar.', false);
     return;
   }
   const typeMap = { receita: 'Entrada (Receita)', custo: 'Saída (Custo Direto)', despesa: 'Saída (Despesa)', patrimonial: 'Patrimonial (Não-DRE)' };
@@ -8553,7 +8570,7 @@ function exportFilteredEntriesExcel() {
 function exportFilteredEntriesPDF() {
   const list = getFilteredEntries().slice().sort((a, b) => (b.data || '').localeCompare(a.data || ''));
   if (!list.length) {
-    alert('Nenhum lançamento encontrado nos filtros atuais para gerar o PDF.');
+    requestFeedback22('Nenhum lançamento encontrado nos filtros atuais para gerar o PDF.', false);
     return;
   }
   const typeMap = { receita: 'Entrada', custo: 'Saída (Custo)', despesa: 'Saída (Despesa)', patrimonial: 'Patrimonial' };
