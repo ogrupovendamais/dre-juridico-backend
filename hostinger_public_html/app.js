@@ -601,8 +601,10 @@ document.addEventListener('click',async ev=>{const rTab=ev.target.closest('.ribb
 $('#r-painel-cur-month')?.addEventListener('click',()=>$('#painel-month-current')?.click());
 $('#r-painel-all-months')?.addEventListener('click',()=>$('#painel-month-clear')?.click());
 $('#r-lanc-new')?.addEventListener('click',()=>{goto('lancamentos');setTimeout(()=>$('#f-data')?.focus(),80);});
-$('#r-lanc-entries')?.addEventListener('click',()=>{goto('movimentacoes');});
-$('#r-lanc-extrato')?.addEventListener('click',()=>{goto('movimentacoes');});
+$('#r-lanc-entries')?.addEventListener('click',()=>{
+  goto('movimentacoes');
+  setTimeout(()=>{const k=$('#entries-kind');if(k){k.value='';filterEntries();}},40);
+});
 function exportEntriesJSON(){
   if(!canWrite())return;
   const blob=new Blob([JSON.stringify({version:'0.2',entries},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');
