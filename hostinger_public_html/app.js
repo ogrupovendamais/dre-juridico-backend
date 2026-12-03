@@ -257,23 +257,85 @@ function render(){
   
   $('#diagnostics').innerHTML=`<p>Margem: <strong>${t.margem===null?'Não disponível':t.margem.toFixed(1).replace('.',',')+'%'}</strong></p><p>Custos / receita: <strong>${t.receita?(t.custo/t.receita*100).toFixed(1).replace('.',',')+'%':'Não disponível'}</strong></p><p>Despesas / receita: <strong>${t.receita?(t.despesa/t.receita*100).toFixed(1).replace('.',',')+'%':'Não disponível'}</strong></p><p>Não inclui contas a receber, tributos, repasses nem conciliação.</p>`;
 }
-function filterEntries(){
-  const q=($('#entries-search')?.value||'').trim().toLocaleLowerCase('pt-BR');
-  const kind=$('#entries-kind')?.value||'';
-  const month=$('#entries-month')?.value||'';
-  const matched=entries.filter(e=>(!q||(String(e.descricao)+' '+String(e.area)).toLocaleLowerCase('pt-BR').includes(q))&&(!kind||e.tipo===kind)&&(!month||e.data.startsWith(month)));
-  const ids=new Set(matched.map(e=>String(e.id)));
-  const tbody=$('#entries');
-  tbody.querySelectorAll('tr[data-record-id]').forEach(tr=>{tr.hidden=!ids.has(tr.dataset.recordId)});
-  const total=entries.length;
-  $('#entries-filter-count').textContent=`Exibindo ${matched.length} de ${total} lançamentos demonstrativos. Os totais gerais não são alterados pelos filtros.`;
-  // A linha de ausência não deve competir com o estado de pesquisa sem correspondência.
-  let empty=$('#entries-no-match');
-  if(!empty){empty=document.createElement('tr');empty.id='entries-no-match';empty.innerHTML='<td colspan="6" class="empty">Nenhum lançamento corresponde aos filtros.</td>';tbody.append(empty)}
-  empty.hidden=matched.length!==0||total===0;
+function getEntryNatureName(e) {
+  if (!e || !e.nature_id || typeof naturesList === 'undefined') return '';
+  const n = naturesList.find(x => String(x.id) === String(e.nature_id));
+  return n ? n.name : '';
 }
-for(const id of ['entries-search','entries-kind','entries-month'])document.getElementById(id)?.addEventListener('input',filterEntries);
-$('#entries-clear')?.addEventListener('click',()=>{for(const id of ['entries-search','entries-kind','entries-month']){const el=$('#'+id);if(el)el.value='';}filterEntries()});
+
+function getFilteredEntries() {
+  const q = ($('#entries-search')?.value || '').trim().toLocaleLowerCase('pt-BR');
+  const kind = $('#entries-kind')?.value || '';
+  const natureId = $('#entries-nature')?.value || '';
+  const month = $('#entries-month')?.value || '';
+  const dateFrom = $('#entries-date-from')?.value || '';
+  const dateTo = $('#entries-date-to')?.value || '';
+
+  return entries.filter(e => {
+    const natName = getEntryNatureName(e);
+    if (q && !(String(e.descricao) + ' ' + String(e.area) + ' ' + natName).toLocaleLowerCase('pt-BR').includes(q)) return false;
+    if (kind === 'saidas') {
+      if (e.tipo !== 'despesa' && e.tipo !== 'custo') return false;
+    } else if (kind && e.tipo !== kind) {
+      return false;
+    }
+    if (natureId && String(e.nature_id || '') !== String(natureId)) return false;
+    if (month && !(e.data || '').startsWith(month)) return false;
+    if (dateFrom && (e.data || '') < dateFrom) return false;
+    if (dateTo && (e.data || '') > dateTo) return false;
+    return true;
+  });
+}
+
+function populateEntriesNatureFilter() {
+  const sel = $('#entries-nature');
+  if (!sel || typeof naturesList === 'undefined' || !Array.isArray(naturesList)) return;
+  const prev = sel.value;
+  const active = naturesList.filter(n => n && n.is_active).slice().sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+  sel.innerHTML = '<option value="">Todas as naturezas</option>' + active.map(n => `<option value="${esc(n.id)}">${esc(n.name)}</option>`).join('');
+  if (prev) sel.value = prev;
+}
+
+function filterEntries(){
+  populateEntriesNatureFilter();
+  const matched = getFilteredEntries();
+  const ids = new Set(matched.map(e => String(e.id)));
+  const tbody = $('#entries');
+  tbody.querySelectorAll('tr[data-record-id]').forEach(tr => { tr.hidden = !ids.has(tr.dataset.recordId); });
+  const total = entries.length;
+
+  const totEntradas = matched.filter(e => e.tipo === 'receita').reduce((s, e) => s + Number(e.valor || 0), 0);
+  const totSaidas = matched.filter(e => e.tipo === 'despesa' || e.tipo === 'custo').reduce((s, e) => s + Number(e.valor || 0), 0);
+  const saldo = totEntradas - totSaidas;
+
+  const ioBox = $('#mov-io-summary');
+  if (ioBox) {
+    ioBox.innerHTML = `
+      <div class="card" style="border:1px solid #bbf7d0;background:#f0fdf4;border-radius:10px;padding:12px 14px;">
+        <div style="font-size:11px;font-weight:700;color:#15803d;text-transform:uppercase;">🟢 Entradas (Filtradas)</div>
+        <strong style="font-size:20px;color:#15803d;display:block;margin-top:4px;">${money(totEntradas)}</strong>
+      </div>
+      <div class="card" style="border:1px solid #fecaca;background:#fef2f2;border-radius:10px;padding:12px 14px;">
+        <div style="font-size:11px;font-weight:700;color:#b91c1c;text-transform:uppercase;">🔴 Saídas (Custos + Despesas)</div>
+        <strong style="font-size:20px;color:#b91c1c;display:block;margin-top:4px;">${money(totSaidas)}</strong>
+      </div>
+      <div class="card" style="border:1px solid #bae6fd;background:#f0f9ff;border-radius:10px;padding:12px 14px;">
+        <div style="font-size:11px;font-weight:700;color:#0369a1;text-transform:uppercase;">🔵 Saldo (Entradas − Saídas)</div>
+        <strong style="font-size:20px;color:${saldo >= 0 ? '#0369a1' : '#b91c1c'};display:block;margin-top:4px;">${money(saldo)}</strong>
+      </div>
+    `;
+  }
+
+  $('#entries-filter-count').textContent = `Exibindo ${matched.length} de ${total} lançamentos · Entradas: ${money(totEntradas)} · Saídas: ${money(totSaidas)} · Saldo: ${money(saldo)}`;
+  let empty = $('#entries-no-match');
+  if (!empty) { empty = document.createElement('tr'); empty.id = 'entries-no-match'; empty.innerHTML = '<td colspan="6" class="empty">Nenhum lançamento corresponde aos filtros.</td>'; tbody.append(empty); }
+  empty.hidden = matched.length !== 0 || total === 0;
+}
+for(const id of ['entries-search','entries-kind','entries-nature','entries-month','entries-date-from','entries-date-to']){
+  document.getElementById(id)?.addEventListener('input', filterEntries);
+  document.getElementById(id)?.addEventListener('change', filterEntries);
+}
+$('#entries-clear')?.addEventListener('click',()=>{for(const id of ['entries-search','entries-kind','entries-nature','entries-month','entries-date-from','entries-date-to']){const el=$('#'+id);if(el)el.value='';}filterEntries()});
 $('#painel-month')?.addEventListener('input',()=>render());
 $('#painel-month')?.addEventListener('change',()=>render());
 $('#painel-month-current')?.addEventListener('click',()=>{const pm=$('#painel-month');if(pm){pm.value=localIsoMonth();render();}});
@@ -8398,3 +8460,163 @@ async function refreshLiveTeamTimers() {
 }
 
 $('#btn-refresh-live-team')?.addEventListener('click', refreshLiveTeamTimers);
+
+// ==========================================
+// ATALHOS DE DESPESAS, GESTÃO DE DESPESAS E EXPORTAÇÃO EXCEL / PDF
+// ==========================================
+$('#r-lanc-despesas')?.addEventListener('click', () => {
+  goto('movimentacoes');
+  setTimeout(() => {
+    const k = $('#entries-kind');
+    if (k) { k.value = 'saidas'; filterEntries(); }
+  }, 60);
+});
+
+const QUICK_EXPENSE_PRESETS = {
+  energia:     { tipo: 'despesa', match: 'energia',    desc: 'Conta de energia elétrica do escritório' },
+  viagem:      { tipo: 'custo',   match: 'viagens',    desc: 'Despesa com viagem / deslocamento para audiência' },
+  logistica:   { tipo: 'despesa', match: 'logística',  desc: 'Logística e deslocamento para visita comercial' },
+  assessoria:  { tipo: 'despesa', match: 'assessoria', desc: 'Serviço de assessoria / consultoria externa' },
+  assistente:  { tipo: 'custo',   match: 'assistente', desc: 'Honorários de assistente técnico / perícia' },
+  assinaturas: { tipo: 'despesa', match: 'assinaturas e licenças', desc: 'Assinatura / licença de software ou sistema' }
+};
+
+document.addEventListener('click', ev => {
+  const btn = ev.target.closest('[data-quick-exp]');
+  if (!btn) return;
+  const preset = QUICK_EXPENSE_PRESETS[btn.dataset.quickExp];
+  if (!preset) return;
+
+  const tipoSel = $('#f-tipo');
+  if (tipoSel) {
+    tipoSel.value = preset.tipo;
+    tipoSel.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  setTimeout(() => {
+    const natSel = $('#f-nature');
+    if (natSel) {
+      const kw = preset.match.toLowerCase();
+      let matchedOpt = Array.from(natSel.options).find(o => o.textContent.toLowerCase().includes(kw));
+      if (!matchedOpt && kw === 'assinaturas e licenças') {
+        matchedOpt = Array.from(natSel.options).find(o => o.textContent.toLowerCase().includes('assinaturas'));
+      }
+      if (matchedOpt) {
+        natSel.value = matchedOpt.value;
+        natSel.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    }
+    const descEl = $('#f-descricao');
+    if (descEl && !descEl.value.trim()) {
+      descEl.placeholder = preset.desc;
+    }
+    const areaEl = $('#f-area');
+    if (areaEl && !areaEl.value) {
+      areaEl.value = 'Outros';
+    }
+    $('#f-valor')?.focus();
+  }, 40);
+});
+
+function exportFilteredEntriesExcel() {
+  const list = getFilteredEntries().slice().sort((a, b) => (b.data || '').localeCompare(a.data || ''));
+  if (!list.length) {
+    alert('Nenhum lançamento encontrado nos filtros atuais para exportar.');
+    return;
+  }
+  const typeMap = { receita: 'Entrada (Receita)', custo: 'Saída (Custo Direto)', despesa: 'Saída (Despesa)', patrimonial: 'Patrimonial (Não-DRE)' };
+  const escCsv = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+  const rows = [['Data', 'Descrição', 'Tipo / Fluxo', 'Natureza', 'Área Jurídica', 'Valor (R$)'].map(escCsv).join(';')];
+
+  let totIn = 0, totOut = 0;
+  list.forEach(e => {
+    const val = Number(e.valor || 0);
+    if (e.tipo === 'receita') totIn += val;
+    else if (e.tipo === 'custo' || e.tipo === 'despesa') totOut += val;
+    const dtPt = (e.data || '').split('-').reverse().join('/');
+    rows.push([
+      dtPt,
+      e.descricao || '',
+      typeMap[e.tipo] || e.tipo || '',
+      getEntryNatureName(e) || 'Não classificada',
+      e.area || 'Geral',
+      val.toFixed(2).replace('.', ',')
+    ].map(escCsv).join(';'));
+  });
+
+  rows.push('');
+  rows.push(['TOTAL DE ENTRADAS', '', '', '', '', totIn.toFixed(2).replace('.', ',')].map(escCsv).join(';'));
+  rows.push(['TOTAL DE SAÍDAS', '', '', '', '', totOut.toFixed(2).replace('.', ',')].map(escCsv).join(';'));
+  rows.push(['SALDO LÍQUIDO (ENTRADAS - SAÍDAS)', '', '', '', '', (totIn - totOut).toFixed(2).replace('.', ',')].map(escCsv).join(';'));
+
+  const blob = new Blob(['\uFEFF' + rows.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `relatorio_entradas_saidas_${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+}
+
+function exportFilteredEntriesPDF() {
+  const list = getFilteredEntries().slice().sort((a, b) => (b.data || '').localeCompare(a.data || ''));
+  if (!list.length) {
+    alert('Nenhum lançamento encontrado nos filtros atuais para gerar o PDF.');
+    return;
+  }
+  const typeMap = { receita: 'Entrada', custo: 'Saída (Custo)', despesa: 'Saída (Despesa)', patrimonial: 'Patrimonial' };
+  const totIn = list.filter(e => e.tipo === 'receita').reduce((s, e) => s + Number(e.valor || 0), 0);
+  const totOut = list.filter(e => e.tipo === 'custo' || e.tipo === 'despesa').reduce((s, e) => s + Number(e.valor || 0), 0);
+  const saldo = totIn - totOut;
+  const officeName = ($('#office-label')?.textContent || user?.office_name || 'Banca Jurídica').trim();
+
+  const rowsHtml = list.map(e => {
+    const dtPt = (e.data || '').split('-').reverse().join('/');
+    const natName = getEntryNatureName(e) || '—';
+    const isIn = e.tipo === 'receita';
+    return `<tr>
+      <td>${esc(dtPt)}</td>
+      <td>${esc(e.descricao || '')}</td>
+      <td>${esc(natName)}</td>
+      <td>${esc(e.area || 'Geral')}</td>
+      <td>${esc(typeMap[e.tipo] || e.tipo)}</td>
+      <td style="text-align:right;font-weight:700;color:${isIn ? '#15803d' : '#b91c1c'};">${money(e.valor)}</td>
+    </tr>`;
+  }).join('');
+
+  const html = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Relatório de Entradas e Saídas - ${esc(officeName)}</title>
+  <style>
+    body{font-family:Arial,Helvetica,sans-serif;color:#0f172a;margin:24px;font-size:12px;}
+    h1{margin:0;font-size:18px;color:#010E38;}
+    .sub{color:#64748b;margin:4px 0 16px;font-size:11.5px;}
+    .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:16px;}
+    .card{border:1px solid #cbd5e1;border-radius:8px;padding:10px 12px;}
+    .card span{font-size:10px;text-transform:uppercase;color:#64748b;font-weight:700;display:block;}
+    .card strong{font-size:16px;margin-top:4px;display:block;}
+    table{width:100%;border-collapse:collapse;margin-top:8px;}
+    th,td{border-bottom:1px solid #e2e8f0;padding:7px 8px;text-align:left;}
+    th{background:#f8fafc;color:#010E38;font-size:11px;text-transform:uppercase;}
+    @media print { body{margin:10mm;} }
+  </style></head><body>
+  <h1>Relatório Financeiro — Entradas e Saídas</h1>
+  <div class="sub">${esc(officeName)} · Emitido em ${new Date().toLocaleString('pt-BR')} · ${list.length} lançamento(s)</div>
+  <div class="cards">
+    <div class="card"><span>Total de Entradas</span><strong style="color:#15803d;">${money(totIn)}</strong></div>
+    <div class="card"><span>Total de Saídas</span><strong style="color:#b91c1c;">${money(totOut)}</strong></div>
+    <div class="card"><span>Saldo Líquido</span><strong style="color:${saldo >= 0 ? '#0369a1' : '#b91c1c'};">${money(saldo)}</strong></div>
+  </div>
+  <table><thead><tr><th>Data</th><th>Descrição</th><th>Natureza</th><th>Área</th><th>Fluxo</th><th style="text-align:right;">Valor</th></tr></thead><tbody>${rowsHtml}</tbody></table>
+  <script>window.onload=function(){window.print();};</script></body></html>`;
+
+  const w = window.open('', '_blank', 'width=960,height=720');
+  if (!w) {
+    alert('Por favor, permita pop-ups para gerar o relatório em PDF.');
+    return;
+  }
+  w.document.open();
+  w.document.write(html);
+  w.document.close();
+}
+
+$('#btn-export-entries-excel')?.addEventListener('click', exportFilteredEntriesExcel);
+$('#btn-export-entries-pdf')?.addEventListener('click', exportFilteredEntriesPDF);
