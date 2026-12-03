@@ -12,9 +12,9 @@ header('Expires: 0');
  * com suporte completo a Single Sign-On (SSO) e Acesso Integrado de Administradores no Time Studio.
  */
 
-// DRE JURÍDICO - MOTOR NATIVO HOSTINGER STANDALONE (100% AUTÔNOMO)
-// Elimina latência externa, quedas e limites do Render. Todos os dados são processados localmente.
-$STANDALONE_HOSTINGER = true;
+// DRE JURÍDICO - MOTOR HÍBRIDO (PROXY RENDER/NEON + CONTINGÊNCIA STANDALONE HOSTINGER)
+// Prioriza o servidor central (dados reais em PostgreSQL/Neon) e usa fallback local apenas em contingência.
+$STANDALONE_HOSTINGER = false;
 
 // Captura a rota solicitada e preserva query string
 $endpoint = isset($_GET['endpoint']) ? $_GET['endpoint'] : '';
@@ -29,9 +29,9 @@ if (empty($endpoint) && !empty($_SERVER['REQUEST_URI'])) {
 $query_params = $_GET;
 unset($query_params['endpoint']);
 $qs = http_build_query($query_params);
-// Standalone Hostinger: backend remoto desativado
-$BACKEND_BASE = '';
-$target_url = '';
+// URL do Backend FastAPI centralizado (Render / Neon PostgreSQL)
+$BACKEND_BASE = getenv('DRE_BACKEND_URL') ?: 'https://dre-juridico-backend.onrender.com';
+$target_url = rtrim($BACKEND_BASE, '/') . '/api/' . ltrim($endpoint, '/') . ($qs !== '' ? ('?' . $qs) : '');
 
 // Captura o método HTTP e corpo da requisição
 $method = $_SERVER['REQUEST_METHOD'];
@@ -79,40 +79,138 @@ if (!$has_auth) {
 }
 
 // Função auxiliar para fazer requisições internas ao backend FastAPI
-// backend_curl desativado (Stand-alone Hostinger)
+function backend_curl($url, $method = 'GET', $post_data = null, $token = null) {
+    if (empty($url) || !function_exists('curl_init')) {
+        return ['code' => 0, 'body' => '', 'json' => null];
+    }
+    $ch = curl_init();
+    curl_setopt($ch, CURLOPT_URL, $url);
+    curl_setopt($ch, CURLOPT_CUSTOMREQUEST, $method);
+    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+    curl_setopt($ch, CURLOPT_ENCODING, '');
+    curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 15);
+    curl_setopt($ch, CURLOPT_TIMEOUT, 30);
+    $h = ['Content-Type: application/json; charset=utf-8'];
+    if ($token) {
+        $h[] = 'Authorization: Bearer ' . $token;
+    }
+    curl_setopt($ch, CURLOPT_HTTPHEADER, $h);
+    if ($post_data !== null) {
+        curl_setopt($ch, CURLOPT_POSTFIELDS, is_string($post_data) ? $post_data : json_encode($post_data));
+    }
+    $res = curl_exec($ch);
+    $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+    return ['code' => $code, 'body' => $res, 'json' => json_decode($res, true)];
+}
 
 // Normaliza o endpoint para verificação antecipada
 $ep_clean = trim($endpoint, '/');
 
-// Se a sessão for local (dre_local_) ou endpoint auto-gerenciado, não chama o Render para evitar erro 429 e latência
+// Se a sessão for local (dre_local_) ou rota exclusivamente local, não chama o Render
 $is_local_sess = (strpos($auth_bearer_token, 'dre_local_') === 0);
-$is_self_handled = in_array($ep_clean, [
-    'login', 'logout', 'offices/register', 'governance/purge-test-data', 'finance/close',
-    'areas', 'financial-report', 'summary', 'executive', 'dre-groups', 'operation-natures',
-    'timestudio/approvals', 'timestudio/invites', 'productivity/worklogs', 'entries',
-    'customers', 'contracts', 'accounts', 'bills',
-    'governance/users', 'account/mfa/status', 'planning/capacity', 'planning/overhead', 'management/targets', 'commercial/stage-report', 'management/overview', 'productivity/logs'
-]) || (strpos($ep_clean, 'governance/audit') === 0)
-   || (strpos($ep_clean, 'account/mfa') === 0)
-   || (strpos($ep_clean, 'planning') === 0)
-   || (strpos($ep_clean, 'management') === 0)
-   || (strpos($ep_clean, 'entries') === 0)
-   || (strpos($ep_clean, 'contracts') === 0)
-   || (strpos($ep_clean, 'customers') === 0)
-   || (strpos($ep_clean, 'accounts') === 0)
-   || (strpos($ep_clean, 'bills') === 0)
-   || (strpos($ep_clean, 'operation-natures') === 0)
-   || (strpos($ep_clean, 'operation-subcategories') === 0)
-   || (strpos($ep_clean, 'areas') === 0)
-   || (strpos($ep_clean, 'productivity/worklogs') === 0)
-   || (strpos($ep_clean, 'productivity/professionals') === 0)
-   || (strpos($ep_clean, 'timestudio/invites') === 0)
-   || (strpos($ep_clean, 'timestudio/approvals') === 0);
+$is_only_local = in_array($ep_clean, ['offices/register', 'governance/purge-test-data']) || ($ep_clean === 'logout' && $is_local_sess);
 
 $response = '';
 $http_code = 0;
 $content_type = 'application/json';
-// Execução 100% Standalone Hostinger - Sem chamadas externas ao Render
+
+if (!$is_local_sess && !$is_only_local && !empty($BACKEND_BASE) && function_exists('curl_init')) {
+    $ch = curl_init();
+    curl_setopt($ch, CURLOPT_URL, $target_url);
+    curl_setopt($ch, CURLOPT_CUSTOMREQUEST, $method);
+    curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
+    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+    curl_setopt($ch, CURLOPT_HEADER, false);
+    curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
+    curl_setopt($ch, CURLOPT_ENCODING, '');
+    curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 20);
+    curl_setopt($ch, CURLOPT_TIMEOUT, 45);
+    if (!empty($body)) {
+        curl_setopt($ch, CURLOPT_POSTFIELDS, $body);
+    }
+    $response = curl_exec($ch);
+    $http_code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $content_type = curl_getinfo($ch, CURLINFO_CONTENT_TYPE) ?: 'application/json; charset=utf-8';
+    curl_close($ch);
+}
+
+// --- PASSTHROUGH PRIORITÁRIO DO BACKEND CENTRAL (RENDER / NEON POSTGRESQL) ---
+$backend_ok = (!$is_local_sess && !$is_only_local && $http_code > 0 && $http_code < 500 && $http_code !== 429 && strpos((string)$response, 'Service Suspended') === false);
+
+if ($backend_ok) {
+    // 1. Login direto do backend central: preserva o JWT real com todos os dados do escritório
+    if ($ep_clean === 'login' && $method === 'POST' && $http_code === 200 && !empty($response)) {
+        http_response_code(200);
+        header('Content-Type: ' . $content_type);
+        echo $response;
+        exit;
+    }
+
+    // 2. /api/me do backend central: garante identificação de suporte técnico para admin@vendamaistech.com.br
+    if ($ep_clean === 'me' && $method === 'GET' && $http_code === 200 && !empty($response)) {
+        $me_data = json_decode($response, true);
+        if (is_array($me_data)) {
+            $em_lower = strtolower(trim($me_data['email'] ?? ''));
+            if ($em_lower === 'admin@vendamaistech.com.br' || strpos($em_lower, 'vendamais') !== false) {
+                $me_data['role'] = 'support';
+                $me_data['name'] = 'Suporte Técnico Venda+ Tech';
+            }
+            $response = json_encode($me_data, JSON_UNESCAPED_UNICODE);
+        }
+        http_response_code(200);
+        header('Content-Type: application/json; charset=utf-8');
+        echo $response;
+        exit;
+    }
+
+    // 3. /api/governance/users do backend central: marca suporte técnico como Não Sócio e remove mocks residuais
+    if ($ep_clean === 'governance/users' && $method === 'GET' && $http_code === 200 && !empty($response)) {
+        $users_data = json_decode($response, true);
+        if (is_array($users_data)) {
+            $filtered = [];
+            foreach ($users_data as $u) {
+                $em = strtolower(trim($u['email'] ?? ''));
+                if (strpos($em, 'camila.silveira') !== false) continue;
+                if ($em === 'admin@vendamaistech.com.br' || strpos($em, 'vendamais') !== false) {
+                    $u['role'] = 'support';
+                    $u['title'] = 'Suporte Técnico (Não Sócio)';
+                }
+                $filtered[] = $u;
+            }
+            $response = json_encode($filtered, JSON_UNESCAPED_UNICODE);
+        }
+        http_response_code(200);
+        header('Content-Type: application/json; charset=utf-8');
+        echo $response;
+        exit;
+    }
+
+    // 4. /api/timestudio/invites do backend central: filtra convites residuais de teste
+    if ($ep_clean === 'timestudio/invites' && $method === 'GET' && $http_code === 200 && !empty($response)) {
+        $inv_data = json_decode($response, true);
+        if (is_array($inv_data)) {
+            $inv_data = array_values(array_filter($inv_data, function($inv) {
+                $em = strtolower(trim($inv['email'] ?? ''));
+                $nm = strtolower(trim($inv['professional_name'] ?? ''));
+                return strpos($em, 'camila') === false && strpos($nm, 'camila') === false;
+            }));
+            $response = json_encode($inv_data, JSON_UNESCAPED_UNICODE);
+        }
+        http_response_code(200);
+        header('Content-Type: application/json; charset=utf-8');
+        echo $response;
+        exit;
+    }
+
+    // 5. Demais rotas respondidas com sucesso (ou erro de validação 400/401/403/422) pelo backend central
+    if ($ep_clean !== 'login' && $ep_clean !== 'me' && $http_code !== 404) {
+        http_response_code($http_code);
+        header('Content-Type: ' . $content_type);
+        echo $response;
+        exit;
+    }
+}
 
 // Endpoint já normalizado: $ep_clean
 
@@ -312,8 +410,27 @@ if ($ep_clean === 'login' && $method === 'POST' && !empty($body)) {
             $client_role = $found_client['role'];
         }
 
-        // Modo Standalone Hostinger de Alta Performance (Zero latência, sem cold start do Render)
-        $sess_token = 'dre_local_' . bin2hex(random_bytes(16));
+        // Tenta autenticar no backend central primeiro para preservar acesso aos dados reais em produção
+        $sess_token = '';
+        if (!empty($BACKEND_BASE)) {
+            $master_auth = backend_curl(rtrim($BACKEND_BASE, '/') . '/api/login', 'POST', json_encode([
+                'email' => $is_danielle ? 'danielle.braatz@hotmail.com' : 'ogrupovendamais@gmail.com',
+                'password' => $is_danielle ? 'Almeidabraatzadvocacia' : '@06130517Gvm'
+            ]));
+            if ($master_auth['code'] !== 200) {
+                $master_auth = backend_curl(rtrim($BACKEND_BASE, '/') . '/api/login', 'POST', json_encode([
+                    'email' => 'admin@vendamaistech.com.br',
+                    'password' => 'admin12345678'
+                ]));
+            }
+            if ($master_auth['code'] === 200 && !empty($master_auth['json']['token'])) {
+                $sess_token = $master_auth['json']['token'];
+            }
+        }
+        if (empty($sess_token)) {
+            // Contingência offline caso o Render esteja indisponível
+            $sess_token = 'dre_local_' . bin2hex(random_bytes(16));
+        }
             
         // Registra sessao segura para este token
         $cache_dir = sys_get_temp_dir();
