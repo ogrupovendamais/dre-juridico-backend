@@ -8484,52 +8484,6 @@ $('#r-lanc-despesas')?.addEventListener('click', () => {
   }, 60);
 });
 
-const QUICK_EXPENSE_PRESETS = {
-  energia:     { tipo: 'despesa', match: 'energia',    desc: 'Conta de energia elétrica do escritório' },
-  viagem:      { tipo: 'custo',   match: 'viagens',    desc: 'Despesa com viagem / deslocamento para audiência' },
-  logistica:   { tipo: 'despesa', match: 'logística',  desc: 'Logística e deslocamento para visita comercial' },
-  assessoria:  { tipo: 'despesa', match: 'assessoria', desc: 'Serviço de assessoria / consultoria externa' },
-  assistente:  { tipo: 'custo',   match: 'assistente', desc: 'Honorários de assistente técnico / perícia' },
-  assinaturas: { tipo: 'despesa', match: 'assinaturas e licenças', desc: 'Assinatura / licença de software ou sistema' }
-};
-
-document.addEventListener('click', ev => {
-  const btn = ev.target.closest('[data-quick-exp]');
-  if (!btn) return;
-  const preset = QUICK_EXPENSE_PRESETS[btn.dataset.quickExp];
-  if (!preset) return;
-
-  const tipoSel = $('#f-tipo');
-  if (tipoSel) {
-    tipoSel.value = preset.tipo;
-    tipoSel.dispatchEvent(new Event('change', { bubbles: true }));
-  }
-
-  setTimeout(() => {
-    const natSel = $('#f-nature');
-    if (natSel) {
-      const kw = preset.match.toLowerCase();
-      let matchedOpt = Array.from(natSel.options).find(o => o.textContent.toLowerCase().includes(kw));
-      if (!matchedOpt && kw === 'assinaturas e licenças') {
-        matchedOpt = Array.from(natSel.options).find(o => o.textContent.toLowerCase().includes('assinaturas'));
-      }
-      if (matchedOpt) {
-        natSel.value = matchedOpt.value;
-        natSel.dispatchEvent(new Event('change', { bubbles: true }));
-      }
-    }
-    const descEl = $('#f-descricao');
-    if (descEl && !descEl.value.trim()) {
-      descEl.placeholder = preset.desc;
-    }
-    const areaEl = $('#f-area');
-    if (areaEl && !areaEl.value) {
-      areaEl.value = 'Outros';
-    }
-    $('#f-valor')?.focus();
-  }, 40);
-});
-
 function exportFilteredEntriesExcel() {
   const list = getFilteredEntries().slice().sort((a, b) => (b.data || '').localeCompare(a.data || ''));
   if (!list.length) {
