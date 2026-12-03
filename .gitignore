@@ -5,3 +5,11 @@
 *.db
 __pycache__/
 .pytest_cache/
+
+# Hostinger DB runtime & credentials
+web/db_config.php
+hostinger_public_html/db_config.php
+**/storage/*.sqlite*
+**/storage/*.json
+**/storage/.legacy_migrated
+
