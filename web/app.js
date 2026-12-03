@@ -1402,10 +1402,12 @@ async function refreshManagement(){if(!user)return;try{
   </div>
  `:'<div style="background:#f8fafc;padding:20px;border-radius:10px;text-align:center;color:#64748b;font-size:13px;border:1px solid #e2e8f0;">Nenhum título atribuído a especialidades neste período. Utilize o formulário abaixo para classificar contratos da banca.</div>';
 
- if($('#manage-specialty')) $('#manage-specialty').innerHTML=d.especialidades.map(a=>`<option value="${esc(a)}">${esc(a)}</option>`).join('');
- if($('#manage-contract')) $('#manage-contract').innerHTML=contracts.map(c=>`<option value="${esc(c.id)}">${esc(c.label)}${d.classificacoes[c.id]?' · '+esc(d.classificacoes[c.id]):''}</option>`).join('');
+ if($('#manage-specialty')) $('#manage-specialty').innerHTML=(d.especialidades||[]).map(a=>`<option value="${esc(a)}">${esc(a)}</option>`).join('');
+ const classifMap=d.classificacoes||{};
+ if($('#manage-contract')) $('#manage-contract').innerHTML=contracts.map(c=>`<option value="${esc(c.id)}">${esc(c.label)}${classifMap[c.id]?' · '+esc(classifMap[c.id]):''}</option>`).join('');
  if($('#manage-target-month')) $('#manage-target-month').value||=d.mes_selecionado||month;
- if($('#manage-status')) $('#manage-status').textContent=`Classificação de integridade: ${cents(d.valores_segretados_total.sem_area_centavos)} sem área no acumulado geral. Honorários condicionais segregados: ${cents(d.valores_segretados_total.condicionais_centavos)}.`;
+ const segTotal=d.valores_segretados_total||{};
+ if($('#manage-status')) $('#manage-status').textContent=`Classificação de integridade: ${cents(segTotal.sem_area_centavos||0)} sem área no acumulado geral. Honorários condicionais segregados: ${cents(segTotal.condicionais_centavos||0)}.`;
  }catch(e){$('#manage-status').textContent='Erro na gestão de metas: '+e.message;}}
 
 $('#manage-month')?.addEventListener('change',()=>{
@@ -1413,18 +1415,33 @@ $('#manage-month')?.addEventListener('change',()=>{
  refreshManagement();
  refreshPlanning();
 });
-$('#btn-meta-cur-month')?.addEventListener('click',()=>{
- if($('#manage-month')) $('#manage-month').value='2026-10';
- if($('#plan-month')) $('#plan-month').value='2026-10';
- refreshManagement();
- refreshPlanning();
-});
-$('#btn-meta-prev-month')?.addEventListener('click',()=>{
- if($('#manage-month')) $('#manage-month').value='2026-09';
- if($('#plan-month')) $('#plan-month').value='2026-09';
- refreshManagement();
- refreshPlanning();
-});
+(()=>{
+ const now=new Date();
+ const curYm=`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`;
+ const prevDate=new Date(now.getFullYear(),now.getMonth()-1,1);
+ const prevYm=`${prevDate.getFullYear()}-${String(prevDate.getMonth()+1).padStart(2,'0')}`;
+ const fmtPt=(dt)=>{const m=dt.toLocaleDateString('pt-BR',{month:'short'}).replace('.','');return m.charAt(0).toUpperCase()+m.slice(1)+'/'+dt.getFullYear();};
+ const curBtn=$('#btn-meta-cur-month');
+ const prevBtn=$('#btn-meta-prev-month');
+ if(curBtn){
+  curBtn.textContent=fmtPt(now);
+  curBtn.addEventListener('click',()=>{
+   if($('#manage-month')) $('#manage-month').value=curYm;
+   if($('#plan-month')) $('#plan-month').value=curYm;
+   refreshManagement();
+   refreshPlanning();
+  });
+ }
+ if(prevBtn){
+  prevBtn.textContent=fmtPt(prevDate);
+  prevBtn.addEventListener('click',()=>{
+   if($('#manage-month')) $('#manage-month').value=prevYm;
+   if($('#plan-month')) $('#plan-month').value=prevYm;
+   refreshManagement();
+   refreshPlanning();
+  });
+ }
+})();
 $('#btn-meta-goto-target')?.addEventListener('click',()=>{
  $('#card-form-target')?.scrollIntoView({behavior:'smooth'});
  setTimeout(()=>$('#manage-target-value')?.focus(),300);
@@ -1567,7 +1584,7 @@ async function refreshProductivity(){if(!user)return;try{
           <th style="padding:10px 14px;color:var(--brand-navy,#010E38);font-weight:800;text-align:center;min-width:145px;white-space:nowrap;">Horas e Minutos Alocados</th>
           <th style="padding:10px 14px;color:var(--brand-navy,#010E38);font-weight:800;text-align:right;min-width:120px;white-space:nowrap;">Custo das Horas</th>
           <th style="padding:10px 14px;color:var(--brand-navy,#010E38);font-weight:800;text-align:right;min-width:130px;white-space:nowrap;">Receita Indicativa</th>
-          <th style="padding:10px 14px;color:var(--brand-navy,#010E38);font-weight:800;text-align:center;min-width:110px;white-space:nowrap;">Margem Candidata</th>
+          <th style="padding:10px 14px;color:var(--brand-navy,#010E38);font-weight:800;text-align:center;min-width:110px;white-space:nowrap;">Margem Realizada</th>
           <th style="padding:10px 14px;color:var(--brand-navy,#010E38);font-weight:800;text-align:center;min-width:195px;white-space:nowrap;">Diagnóstico Operacional</th>
         </tr>
       </thead>
@@ -2648,7 +2665,7 @@ async function refreshPlanning(){if(!user)return;try{
   </div>
  `).join(''):'<div style="background:#f8fafc;padding:16px;border-radius:10px;text-align:center;color:#64748b;font-size:13px;border:1px solid #e2e8f0;">Sem custos indiretos declarados para este mês.</div>';
 
- $('#plan-status').textContent=data.warnings.join(' ');
+ $('#plan-status').textContent=(data?.warnings||[]).join(' ');
  }catch(err){$('#plan-status').textContent='Erro no planejamento de capacidade: '+err.message;}}
 
 $('#plan-capacity-form')?.addEventListener('submit',async e=>{e.preventDefault();if(!canWrite())return;try{await api('/planning/capacity',{method:'POST',body:JSON.stringify({professional_id:$('#plan-prof').value,month:$('#manage-month')?.value||$('#plan-month')?.value||'2026-10',available_minutes:Number($('#plan-available').value)})});await refreshPlanning();}catch(err){$('#plan-status').textContent=err.message;}});
@@ -2948,10 +2965,13 @@ $('#session-revoke')?.addEventListener('click', async () => {
 
 // V2.2: feedback unificado de carregamento e erros para requisicoes autenticadas.
 let pendingRequests22=0;
+let feedbackTimer22=null;
 function requestFeedback22(message='', error=false) {
   const box = document.getElementById('request-feedback');
   if (!box) return;
+  if (feedbackTimer22) { clearTimeout(feedbackTimer22); feedbackTimer22 = null; }
   if (!message) {
+    box.classList.remove('error');
     box.hidden = true;
     return;
   }
@@ -2967,10 +2987,10 @@ function requestFeedback22(message='', error=false) {
   </div>`;
   box.classList.toggle('error', error);
   if (!error) {
-    setTimeout(() => {
+    feedbackTimer22 = setTimeout(() => {
       const b = document.getElementById('request-feedback');
       if (b && !b.classList.contains('error')) b.hidden = true;
-    }, 4000);
+    }, 3500);
   }
 }
 const originalApi22=api;
@@ -3270,7 +3290,6 @@ const DEFAULT_SYSTEM_AREAS = [
   { name: 'Ambiental', is_custom: false },
   { name: 'Consultivo Cível & Imobiliário', is_custom: false },
   { name: 'Trabalhista Patronal', is_custom: false },
-  { name: 'Direito Tributário', is_custom: false },
   { name: 'Outros', is_custom: false }
 ];
 
@@ -3403,7 +3422,8 @@ function renderNaturesTable() {
     if (groupFilter && n.group_id !== groupFilter) return false;
     if (typeFilter && n.operation_type !== typeFilter) return false;
     if (q) {
-      const text = [n.code, n.name, n.description || '', n.group_name].join(' ').toLowerCase();
+      const grpObj = (dreGroups || []).find(g => g.id === n.group_id || g.code === n.group_code);
+      const text = [n.code, n.name, n.description || '', n.group_name || grpObj?.name || ''].join(' ').toLowerCase();
       if (!text.includes(q)) return false;
     }
     return true;
@@ -3465,10 +3485,14 @@ function renderNaturesTable() {
       </div>
     ` : '<span class="muted" style="font-size:12px;">Consulta</span>';
 
+    const grpObj = (dreGroups || []).find(g => g.id === n.group_id || g.code === n.group_code);
+    const gCode = n.group_code || grpObj?.code || '';
+    const gName = n.group_name || grpObj?.name || 'Sem grupo DRE';
+
     return `
       <tr>
         <td><strong>${esc(n.code)}</strong></td>
-        <td><small class="muted">${esc(n.group_code)}</small> ${esc(n.group_name)}</td>
+        <td><small class="muted">${esc(gCode)}</small> ${esc(gName)}</td>
         <td>
           <strong>${esc(n.name)}</strong>
           ${n.description ? `<br><small class="muted">${esc(n.description)}</small>` : ''}

@@ -909,7 +909,6 @@ if ($ep_clean === 'areas') {
         ['name' => 'Ambiental', 'is_custom' => false],
         ['name' => 'Consultivo Cível & Imobiliário', 'is_custom' => false],
         ['name' => 'Trabalhista Patronal', 'is_custom' => false],
-        ['name' => 'Direito Tributário', 'is_custom' => false],
         ['name' => 'Outros', 'is_custom' => false]
     ];
     $merged = array_merge($default_areas, $custom_areas);
@@ -2047,7 +2046,12 @@ if (strpos($ep_clean, 'productivity/professionals') === 0 && $method === 'DELETE
             ],
             'areas_selecionadas' => [],
             'meses' => [],
-            'especialidades' => []
+            'especialidades' => [],
+            'classificacoes' => (object)[],
+            'valores_segretados_total' => [
+                'sem_area_centavos' => 0,
+                'condicionais_centavos' => 0
+            ]
         ];
         http_response_code(200);
         header('Content-Type: application/json; charset=utf-8');
@@ -2064,7 +2068,8 @@ if (strpos($ep_clean, 'productivity/professionals') === 0 && $method === 'DELETE
             'logged_minutes_total' => 0,
             'available_minutes_total' => count($pros) * 9600,
             'professionals' => $pros,
-            'pools' => []
+            'pools' => [],
+            'warnings' => []
         ];
         http_response_code(200);
         header('Content-Type: application/json; charset=utf-8');
