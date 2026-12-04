@@ -269,7 +269,7 @@ if ($ep_clean === 'governance/users') {
         $pw = trim($input['password'] ?? '123456');
         $mail_res = ['sent' => false, 'method' => 'none', 'error' => 'E-mail não informado.'];
         if (!empty($em)) {
-            if ($em === 'admin@vendamaistech.com.br' || strpos($em, 'vendamais') !== false) {
+            if ($em === 'admin@vendamaistech.com.br') {
                 $r = 'support';
             }
             $office_name = trim((string)($current_sess['office'] ?? 'Venda+ Tech Advocacia'));
@@ -334,6 +334,34 @@ if ($ep_clean === 'governance/users') {
     http_response_code(200);
     header('Content-Type: application/json; charset=utf-8');
     echo json_encode($gov_users, JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
+// 0.02b /api/governance/users/purge-others e DELETE /api/governance/users/{email}
+if ($ep_clean === 'governance/users/purge-others' && $method === 'POST') {
+    $keep_email = strtolower(trim((string)($current_sess['email'] ?? '')));
+    dre_users_purge_except($keep_email);
+    dre_audit_add($actor_name, 'Limpeza de Acessos Secundários', $keep_email ?: 'Todos');
+    http_response_code(200);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode(['ok' => true, 'kept' => $keep_email], JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
+if (preg_match('#^governance/users/(.+)$#', $ep_clean, $m_usr) && $method === 'DELETE') {
+    $target_email = strtolower(trim(rawurldecode($m_usr[1])));
+    $my_email = strtolower(trim((string)($current_sess['email'] ?? '')));
+    if ($target_email === '' || $target_email === $my_email) {
+        http_response_code(400);
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode(['detail' => 'Não é possível excluir a conta administradora atualmente logada.'], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+    dre_user_delete($target_email);
+    dre_audit_add($actor_name, 'Revogação de Acesso', $target_email);
+    http_response_code(200);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode(['ok' => true, 'deleted' => $target_email], JSON_UNESCAPED_UNICODE);
     exit;
 }
 

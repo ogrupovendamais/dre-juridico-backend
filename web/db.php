@@ -453,6 +453,46 @@ function dre_users_all() {
     }, $users);
 }
 
+function dre_user_delete($email) {
+    $em = strtolower(trim((string)$email));
+    if ($em === '') return false;
+    $pdo = dre_pdo($driver);
+    if ($pdo) {
+        $pdo->prepare("DELETE FROM dre_sessions WHERE LOWER(email) = ?")->execute([$em]);
+        $pdo->prepare("DELETE FROM dre_users WHERE LOWER(email) = ?")->execute([$em]);
+        return true;
+    }
+    $f = DRE_STORAGE_DIR . '/users.json';
+    $users = file_exists($f) ? (json_decode(@file_get_contents($f), true) ?: []) : [];
+    $users = array_values(array_filter($users, function($u) use ($em) {
+        return strtolower(trim($u['email'] ?? '')) !== $em;
+    }));
+    @file_put_contents($f, json_encode($users, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
+    return true;
+}
+
+function dre_users_purge_except($keep_email) {
+    $keep = strtolower(trim((string)$keep_email));
+    $pdo = dre_pdo($driver);
+    if ($pdo) {
+        if ($keep !== '') {
+            $pdo->prepare("DELETE FROM dre_sessions WHERE LOWER(email) != ?")->execute([$keep]);
+            $pdo->prepare("DELETE FROM dre_users WHERE LOWER(email) != ?")->execute([$keep]);
+        } else {
+            $pdo->exec("DELETE FROM dre_sessions");
+            $pdo->exec("DELETE FROM dre_users");
+        }
+        return true;
+    }
+    $f = DRE_STORAGE_DIR . '/users.json';
+    $users = file_exists($f) ? (json_decode(@file_get_contents($f), true) ?: []) : [];
+    $users = array_values(array_filter($users, function($u) use ($keep) {
+        return $keep !== '' && strtolower(trim($u['email'] ?? '')) === $keep;
+    }));
+    @file_put_contents($f, json_encode($users, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
+    return true;
+}
+
 function dre_user_upsert(array $data) {
     $email = strtolower(trim($data['email'] ?? ''));
     if (empty($email)) return null;

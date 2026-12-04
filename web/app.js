@@ -2817,34 +2817,41 @@ async function refreshGovernance(){
   };
   const listEl=$('#gov-users');
   if(listEl){
-   listEl.innerHTML=users.length?users.map(u=>{
+   const myEmail=(user?.email||'').toLowerCase();
+   const hasOthers=users.some(u=>(u.email||'').toLowerCase()!==myEmail);
+   const headerBar=hasOthers?`<div style="display:flex;justify-content:flex-end;margin-bottom:10px;"><button type="button" id="btn-purge-other-users" class="btn secondary" style="padding:5px 12px;font-size:12px;min-height:32px;color:#b91c1c;border-color:#fca5a5;background:#fef2f2;font-weight:700;">🧹 Limpar Outros Acessos (${users.filter(u=>(u.email||'').toLowerCase()!==myEmail).length})</button></div>`:'';
+   listEl.innerHTML=users.length?(headerBar+users.map(u=>{
     const emailLower = (u.email || '').toLowerCase();
-    const isSupport = u.role === 'support' || emailLower.includes('vendamais') || emailLower.includes('grupovendamais') || emailLower === 'admin@vendamaistech.com.br';
+    const isMe = emailLower === myEmail;
+    const isSupport = u.role === 'support' || emailLower === 'admin@vendamaistech.com.br';
     let meta;
-    let subtitle = 'Acesso da Banca Jurídica';
+    let subtitle = u.office_name || 'Acesso da Banca Jurídica';
     let avatarBg = 'var(--brand-navy,#010E38)';
     if (isSupport) {
       meta = {label:'🛠️ Suporte Técnico (Não Sócio)',badge:'background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;'};
       subtitle = 'Suporte Técnico Venda+ Tech · Não Sócio';
       avatarBg = '#0284c7';
-    } else if (emailLower === 'danielle.braatz@hotmail.com' || emailLower.includes('almeidabraatz')) {
-      meta = {label:'👑 Administrador · Sócia Titular',badge:'background:#fef3c7;color:#92400e;border:1px solid #fde68a;'};
-      subtitle = 'Sócia Titular · Almeida Braatz Advocacia';
+    } else if (u.role === 'admin') {
+      meta = {label:'👑 Administrador · Sócio Titular',badge:'background:#fef3c7;color:#92400e;border:1px solid #fde68a;'};
     } else {
       meta = roleBadges[u.role]||{label:u.role,badge:'background:#f1f5f9;color:#475569;'};
     }
     const initial=(u.email||'U').charAt(0).toUpperCase();
-    return `<div style="display:flex;align-items:center;justify-content:space-between;padding:12px 14px;background:#fff;border:1px solid #e2e8f0;border-radius:8px;box-shadow:0 1px 2px rgba(0,0,0,0.03);">
-     <div style="display:flex;align-items:center;gap:10px;">
-      <span style="width:34px;height:34px;border-radius:50%;background:${avatarBg};color:#fff;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;">${esc(initial)}</span>
-      <div>
-       <strong style="font-size:13px;color:var(--brand-navy,#010E38);display:block;">${esc(u.email)}</strong>
+    const delBtn=!isMe?`<button type="button" class="btn secondary" data-del-gov-user="${esc(u.email)}" title="Revogar e remover este acesso" style="padding:4px 10px;font-size:11.5px;min-height:28px;color:#dc2626;border-color:#fecaca;background:#fff;">🗑️ Revogar</button>`:'<span class="pill" style="font-size:10.5px;background:#f0fdf4;color:#15803d;font-weight:700;">Sua Conta</span>';
+    return `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:12px 14px;background:#fff;border:1px solid #e2e8f0;border-radius:8px;box-shadow:0 1px 2px rgba(0,0,0,0.03);">
+     <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+      <span style="width:34px;height:34px;border-radius:50%;background:${avatarBg};color:#fff;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;flex-shrink:0;">${esc(initial)}</span>
+      <div style="min-width:0;">
+       <strong style="font-size:13px;color:var(--brand-navy,#010E38);display:block;word-break:break-all;">${esc(u.email)}</strong>
        <span style="font-size:11px;color:#64748b;">${esc(subtitle)}</span>
       </div>
      </div>
-     <span style="font-size:11.5px;font-weight:700;padding:4px 10px;border-radius:20px;${meta.badge}">${esc(meta.label)}</span>
+     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+      <span style="font-size:11.5px;font-weight:700;padding:4px 10px;border-radius:20px;${meta.badge}">${esc(meta.label)}</span>
+      ${delBtn}
+     </div>
     </div>`;
-   }).join(''):'<p class="muted">Nenhum outro usuário cadastrado para esta banca.</p>';
+   }).join('')):'<p class="muted">Nenhum outro usuário cadastrado para esta banca.</p>';
   }
   const auditEl=$('#gov-audit');
   if(auditEl){
@@ -2890,6 +2897,30 @@ $('#gov-user-form')?.addEventListener('submit',async e=>{
   }
  }catch(err){
   if(statusEl){statusEl.style.color='#dc2626';statusEl.textContent='Erro ao cadastrar: '+err.message;}
+ }
+});
+document.addEventListener('click',async ev=>{
+ const btnDel=ev.target.closest('[data-del-gov-user]');
+ if(btnDel&&user?.role==='admin'&&!mobile()){
+  const targetEmail=btnDel.dataset.delGovUser;
+  if(!targetEmail||!confirm(`Deseja revogar e excluir o acesso de "${targetEmail}"?`))return;
+  try{
+   btnDel.disabled=true;
+   await api(`/governance/users/${encodeURIComponent(targetEmail)}`,{method:'DELETE'});
+   showToast(`✓ Acesso de ${targetEmail} revogado.`,'success');
+   await refreshGovernance();
+  }catch(err){showToast('Erro ao revogar: '+err.message,'error');btnDel.disabled=false;}
+  return;
+ }
+ const btnPurge=ev.target.closest('#btn-purge-other-users');
+ if(btnPurge&&user?.role==='admin'&&!mobile()){
+  if(!confirm('Deseja limpar TODOS os outros acessos de usuários, mantendo apenas a sua conta administradora atual?'))return;
+  try{
+   btnPurge.disabled=true;
+   await api('/governance/users/purge-others',{method:'POST'});
+   showToast('✓ Todos os acessos secundários foram removidos!','success');
+   await refreshGovernance();
+  }catch(err){showToast('Erro ao limpar acessos: '+err.message,'error');btnPurge.disabled=false;}
  }
 });
 $('#gov-export')?.addEventListener('click',async()=>{
