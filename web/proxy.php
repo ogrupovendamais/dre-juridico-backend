@@ -400,16 +400,42 @@ if ($ep_clean === 'timestudio/auth/sso' && $method === 'POST') {
 // 3. /api/timestudio/me Nativo
 if ($ep_clean === 'timestudio/me') {
     $contracts = dre_collection_get_all('contracts');
+    $sess_email = strtolower(trim((string)($current_sess['email'] ?? '')));
+    $sess_name = trim((string)($current_sess['name'] ?? ''));
+    $sess_name_norm = function_exists('mb_strtolower') ? mb_strtolower($sess_name, 'UTF-8') : strtolower($sess_name);
+    $pros_all = dre_collection_get_all('professionals');
+    $matched_pro = null;
+    foreach ($pros_all as $pr) {
+        $pr_em = strtolower(trim((string)($pr['email'] ?? '')));
+        $pr_nm = trim((string)($pr['name'] ?? ''));
+        $pr_nm_norm = function_exists('mb_strtolower') ? mb_strtolower($pr_nm, 'UTF-8') : strtolower($pr_nm);
+        if (($sess_email !== '' && $pr_em === $sess_email) || ($sess_name_norm !== '' && $pr_nm_norm === $sess_name_norm)) {
+            $matched_pro = $pr;
+            break;
+        }
+    }
+    if (!$matched_pro && $sess_email !== '') {
+        $invs = dre_collection_get_all('timestudio_invites');
+        foreach ($invs as $inv) {
+            if (strtolower(trim((string)($inv['email'] ?? ''))) === $sess_email && !empty($inv['professional_id'])) {
+                foreach ($pros_all as $pr) {
+                    if (($pr['id'] ?? '') === $inv['professional_id']) { $matched_pro = $pr; break 2; }
+                }
+            }
+        }
+    }
+    $resolved_id = $matched_pro['id'] ?? ($sess_email !== '' ? ('em_' . md5($sess_email)) : 'pro-01');
     http_response_code(200);
     header('Content-Type: application/json; charset=utf-8');
     echo json_encode([
-        'is_admin' => true,
+        'is_admin' => (($current_sess['role'] ?? '') === 'admin'),
         'professional' => [
-            'id' => 'pro-01',
-            'name' => $current_sess['name'] ?? 'Dra. Danielle Braatz',
-            'email' => $current_sess['email'] ?? 'danielle.braatz@hotmail.com',
-            'office_id' => 'almeida-braatz',
-            'office_name' => $current_sess['office'] ?? 'Almeida Braatz Advocacia'
+            'id' => $resolved_id,
+            'name' => $matched_pro['name'] ?? ($sess_name !== '' ? $sess_name : 'Advogado(a)'),
+            'email' => $sess_email,
+            'role' => $matched_pro['role'] ?? 'Associado(a)',
+            'office_id' => 'banca-ativa',
+            'office_name' => $current_sess['office'] ?? 'Venda+ Tech Advocacia'
         ],
         'contracts' => $contracts
     ], JSON_UNESCAPED_UNICODE);
@@ -592,9 +618,33 @@ if ($ep_clean === 'timestudio/heartbeat' && $method === 'POST') {
     $pro_id = trim((string)($input['professional_id'] ?? ''));
     $pro_email = strtolower(trim((string)($input['professional_email'] ?? ($current_sess['email'] ?? ''))));
     $pro_name = trim((string)($input['professional_name'] ?? ($current_sess['name'] ?? 'Advogado(a)')));
+    $pro_name_norm = function_exists('mb_strtolower') ? mb_strtolower($pro_name, 'UTF-8') : strtolower($pro_name);
+    $pro_role = trim((string)($input['role'] ?? ''));
 
-    if (empty($pro_id)) {
-        $pro_id = !empty($pro_email) ? ('em_' . md5($pro_email)) : ('pro_' . md5($pro_name));
+    // Normaliza ID e cargo a partir do cadastro oficial de profissionais (por ID, e-mail ou nome)
+    $pros_all = dre_collection_get_all('professionals');
+    $matched_pro = null;
+    foreach ($pros_all as $pr) {
+        $pr_id = (string)($pr['id'] ?? $pr['professional_id'] ?? '');
+        $pr_em = strtolower(trim((string)($pr['email'] ?? '')));
+        $pr_nm = trim((string)($pr['name'] ?? ''));
+        $pr_nm_norm = function_exists('mb_strtolower') ? mb_strtolower($pr_nm, 'UTF-8') : strtolower($pr_nm);
+        if (($pro_id !== '' && $pro_id !== 'pro-01' && $pr_id === $pro_id)
+            || ($pro_email !== '' && $pr_em === $pro_email)
+            || ($pro_name_norm !== '' && $pr_nm_norm === $pro_name_norm)) {
+            $matched_pro = $pr;
+            break;
+        }
+    }
+    if ($matched_pro) {
+        $pro_id = (string)($matched_pro['id'] ?? $matched_pro['professional_id'] ?? $pro_id);
+        if ($pro_role === '' || $pro_role === 'Associado(a)') {
+            $pro_role = trim((string)($matched_pro['role'] ?? $pro_role));
+        }
+    }
+
+    if (empty($pro_id) || $pro_id === 'pro-01') {
+        $pro_id = !empty($pro_email) ? ('em_' . md5($pro_email)) : ('pro_' . md5($pro_name_norm));
     }
 
     $state = strtolower(trim((string)($input['state'] ?? 'stopped')));
@@ -612,17 +662,6 @@ if ($ep_clean === 'timestudio/heartbeat' && $method === 'POST') {
     }
 
     $acc_ms = ($state === 'stopped') ? 0 : max(0, (int)round((float)($input['accumulated_ms'] ?? 0)));
-
-    $pro_role = trim((string)($input['role'] ?? ''));
-    if ($pro_role === '') {
-        $pros_all = dre_collection_get_all('professionals');
-        foreach ($pros_all as $pr) {
-            if (($pr['id'] ?? '') === $pro_id || (!empty($pro_email) && strtolower(trim((string)($pr['email'] ?? ''))) === $pro_email)) {
-                $pro_role = trim((string)($pr['role'] ?? ''));
-                break;
-            }
-        }
-    }
 
     $timers = dre_collection_get_all('active_timers');
     $record = [
@@ -643,18 +682,20 @@ if ($ep_clean === 'timestudio/heartbeat' && $method === 'POST') {
         'updated_at' => date('Y-m-d H:i:s'),
     ];
 
-    $found = false;
-    foreach ($timers as &$t) {
-        if (($t['professional_id'] ?? '') === $pro_id || (!empty($pro_email) && strtolower($t['professional_email'] ?? '') === $pro_email)) {
-            $t = $record;
-            $found = true;
-            break;
+    $clean_timers = [$record];
+    foreach ($timers as $t) {
+        $t_id = (string)($t['professional_id'] ?? $t['id'] ?? '');
+        $t_em = strtolower(trim((string)($t['professional_email'] ?? '')));
+        $t_nm = trim((string)($t['professional_name'] ?? ''));
+        $t_nm_norm = function_exists('mb_strtolower') ? mb_strtolower($t_nm, 'UTF-8') : strtolower($t_nm);
+        if ($t_id === $pro_id
+            || ($pro_email !== '' && $t_em === $pro_email)
+            || ($pro_name_norm !== '' && $t_nm_norm === $pro_name_norm)) {
+            continue;
         }
+        $clean_timers[] = $t;
     }
-    if (!$found) {
-        array_unshift($timers, $record);
-    }
-    dre_collection_save_all('active_timers', $timers);
+    dre_collection_save_all('active_timers', $clean_timers);
 
     http_response_code(200);
     header('Content-Type: application/json; charset=utf-8');
@@ -667,40 +708,57 @@ if ($ep_clean === 'timestudio/live' && $method === 'GET') {
     $timers = dre_collection_get_all('active_timers');
     $pros = dre_collection_get_all('professionals');
 
-    // Indexa profissionais por id e e-mail para enriquecer cargo e evitar duplicidade
+    // Indexa profissionais por id, e-mail e nome normalizado para enriquecer cargo e evitar duplicidade
     $pros_by_id = [];
     $pros_by_email = [];
+    $pros_by_name = [];
     foreach ($pros as $p) {
         $pid_p = (string)($p['id'] ?? $p['professional_id'] ?? '');
         $em_p = strtolower(trim((string)($p['email'] ?? '')));
+        $nm_p = trim((string)($p['name'] ?? ''));
+        $nm_p_norm = function_exists('mb_strtolower') ? mb_strtolower($nm_p, 'UTF-8') : strtolower($nm_p);
         if ($pid_p !== '') $pros_by_id[$pid_p] = $p;
         if ($em_p !== '') $pros_by_email[$em_p] = $p;
+        if ($nm_p_norm !== '') $pros_by_name[$nm_p_norm] = $p;
     }
 
     // Garante que todos os profissionais cadastrados na equipe apareçam no radar sem duplicar
     $merged = [];
     $seen_ids = [];
     $seen_emails = [];
+    $seen_names = [];
     foreach ($timers as $t) {
         $pid = (string)($t['professional_id'] ?? $t['id'] ?? '');
         $em = strtolower(trim((string)($t['professional_email'] ?? '')));
-        if ($pid === '' && $em === '') continue;
-        if (($pid !== '' && isset($seen_ids[$pid])) || ($em !== '' && isset($seen_emails[$em]))) continue;
+        $nm = trim((string)($t['professional_name'] ?? ''));
+        $nm_norm = function_exists('mb_strtolower') ? mb_strtolower($nm, 'UTF-8') : strtolower($nm);
+        if ($pid === '' && $em === '' && $nm_norm === '') continue;
+        if (($pid !== '' && isset($seen_ids[$pid])) || ($em !== '' && isset($seen_emails[$em])) || ($nm_norm !== '' && isset($seen_names[$nm_norm]))) continue;
+        $match = ($pid !== '' && isset($pros_by_id[$pid])) ? $pros_by_id[$pid]
+               : (($em !== '' && isset($pros_by_email[$em])) ? $pros_by_email[$em]
+               : (($nm_norm !== '' && isset($pros_by_name[$nm_norm])) ? $pros_by_name[$nm_norm] : null));
+        if ($match) {
+            $canon_id = (string)($match['id'] ?? $match['professional_id'] ?? $pid);
+            if ($canon_id !== '') { $pid = $canon_id; $t['id'] = $canon_id; $t['professional_id'] = $canon_id; }
+            if ((empty($t['role']) || $t['role'] === 'Associado(a)') && !empty($match['role'])) {
+                $t['role'] = $match['role'];
+            }
+        }
         if ($pid !== '') $seen_ids[$pid] = true;
         if ($em !== '') $seen_emails[$em] = true;
-        if (empty($t['role'])) {
-            $match = ($pid !== '' && isset($pros_by_id[$pid])) ? $pros_by_id[$pid] : (($em !== '' && isset($pros_by_email[$em])) ? $pros_by_email[$em] : null);
-            if ($match && !empty($match['role'])) $t['role'] = $match['role'];
-        }
+        if ($nm_norm !== '') $seen_names[$nm_norm] = true;
         $merged[] = $t;
     }
     foreach ($pros as $p) {
         $pid = (string)($p['id'] ?? $p['professional_id'] ?? '');
         $em = strtolower(trim((string)($p['email'] ?? '')));
-        if ($pid === '' && $em === '') continue;
-        if (($pid !== '' && isset($seen_ids[$pid])) || ($em !== '' && isset($seen_emails[$em]))) continue;
+        $nm = trim((string)($p['name'] ?? ''));
+        $nm_norm = function_exists('mb_strtolower') ? mb_strtolower($nm, 'UTF-8') : strtolower($nm);
+        if ($pid === '' && $em === '' && $nm_norm === '') continue;
+        if (($pid !== '' && isset($seen_ids[$pid])) || ($em !== '' && isset($seen_emails[$em])) || ($nm_norm !== '' && isset($seen_names[$nm_norm]))) continue;
         if ($pid !== '') $seen_ids[$pid] = true;
         if ($em !== '') $seen_emails[$em] = true;
+        if ($nm_norm !== '') $seen_names[$nm_norm] = true;
         $merged[] = [
             'id' => $pid,
             'professional_id' => $pid,
@@ -1039,6 +1097,21 @@ if ($ep_clean === 'timestudio/invite/accept' && $method === 'POST') {
         exit;
     }
     $sess_token = dre_session_create($u, 28800);
+    // Vincula o e-mail do convite ao cadastro oficial do profissional para evitar duplicidade
+    $inv_pro_id = (string)($inv['professional_id'] ?? '');
+    $inv_email = strtolower(trim((string)($inv['email'] ?? '')));
+    if ($inv_pro_id !== '' && $inv_email !== '') {
+        $pros_list = dre_collection_get_all('professionals');
+        $changed_pro = false;
+        foreach ($pros_list as &$pr_item) {
+            if (($pr_item['id'] ?? '') === $inv_pro_id || ($pr_item['professional_id'] ?? '') === $inv_pro_id) {
+                $pr_item['email'] = $inv_email;
+                $changed_pro = true;
+                break;
+            }
+        }
+        if ($changed_pro) dre_collection_save_all('professionals', $pros_list);
+    }
     $invites[$idx]['status'] = 'USADO';
     $invites[$idx]['used_at'] = date('Y-m-d H:i:s');
     dre_collection_save_all('timestudio_invites', $invites);
