@@ -44,7 +44,19 @@
 
   function initDesktopControls() {
     const instBtn = $('#btn-ts-install');
-    if (instBtn && isStandalonePwa()) instBtn.style.display = 'none';
+    if (instBtn && (isStandalonePwa() || window.dreDesktop?.isDesktopApp)) instBtn.style.display = 'none';
+    if (window.dreDesktop?.onCommand) {
+      window.dreDesktop.onCommand((cmd) => {
+        const cur = getTimerState();
+        if (cmd === 'pause-resume') {
+          if (cur.state === 'running') pauseCurrentTimer();
+          else if (cur.state === 'paused') resumeCurrentTimer();
+          else $('#btn-timer-start')?.click();
+        } else if (cmd === 'finish') {
+          finishCurrentTimer(true);
+        }
+      });
+    }
     instBtn?.addEventListener('click', async () => {
       if (deferredInstallPrompt) {
         deferredInstallPrompt.prompt();
@@ -495,6 +507,10 @@
           const isWarning = elapsedMins >= 60;
           const hmsStr = formatTime(elapsedMs);
           document.title = `${isWarning ? '⚠️ ' : '▶ '}${hmsStr} • Time Studio`;
+          if (window.dreDesktop?.updateTimer) {
+            const ct = (contracts || []).find(c => String(c.id) === String(cur.contractId || ''));
+            window.dreDesktop.updateTimer({ state: 'running', hms: hmsStr, minutes: elapsedMins, contract: ct ? ct.label : '' });
+          }
 
           // Atualiza badge numérico na barra de tarefas (Desktop PWA instalado)
           if (typeof navigator.setAppBadge === 'function') {
@@ -516,7 +532,12 @@
         }
       }, 250);
     } else if (st.state !== 'running') {
-      document.title = st.state === 'paused' ? `❚❚ ${formatTime(getElapsedMs(st))} • Time Studio` : 'Time Studio | DRE Jurídico';
+      const hmsPaused = formatTime(getElapsedMs(st));
+      document.title = st.state === 'paused' ? `❚❚ ${hmsPaused} • Time Studio` : 'Time Studio | DRE Jurídico';
+      if (window.dreDesktop?.updateTimer) {
+        const ct = (contracts || []).find(c => String(c.id) === String(st.contractId || ''));
+        window.dreDesktop.updateTimer({ state: st.state, hms: hmsPaused, minutes: Math.floor(getElapsedMs(st) / 60000), contract: ct ? ct.label : '' });
+      }
       if (typeof navigator.clearAppBadge === 'function') {
         navigator.clearAppBadge().catch(() => {});
       }
