@@ -1552,6 +1552,17 @@ if (strpos($ep_clean, 'operation-subcategories/') === 0 && ($method === 'PUT' ||
 if (strpos($ep_clean, 'productivity/professionals/') === 0 && ($method === 'PUT' || $method === 'POST')) {
     $pro_id = trim(substr($ep_clean, strlen('productivity/professionals/')));
     $input = $get_request_json();
+    $pros = dre_collection_get_all('professionals');
+    foreach ($pros as &$p) {
+        if (($p['id'] ?? '') === $pro_id || ($p['professional_id'] ?? '') === $pro_id) {
+            if (isset($input['name']) && trim((string)$input['name']) !== '') $p['name'] = trim((string)$input['name']);
+            if (isset($input['role']) && trim((string)$input['role']) !== '') $p['role'] = trim((string)$input['role']);
+            if (isset($input['hourly_cost'])) $p['hourly_cost_cents'] = intval(floatval($input['hourly_cost']) * 100);
+            if (isset($input['available_minutes'])) $p['available_minutes'] = intval($input['available_minutes']);
+            break;
+        }
+    }
+    dre_collection_save_all('professionals', $pros);
     http_response_code(200);
     header('Content-Type: application/json; charset=utf-8');
     echo json_encode(['ok' => true, 'id' => $pro_id, 'message' => 'Profissional atualizado com sucesso.'], JSON_UNESCAPED_UNICODE);
@@ -1624,7 +1635,21 @@ if (strpos($ep_clean, 'productivity/worklogs') === 0 && $method === 'DELETE') {
 }
 
 // 9. DELETE /api/productivity/professionals/{id}
-if (strpos($ep_clean, 'productivity/professionals') === 0 && $method === 'DELETE') {
+if (strpos($ep_clean, 'productivity/professionals/') === 0 && $method === 'DELETE') {
+    $pro_id = trim(substr($ep_clean, strlen('productivity/professionals/')));
+    $pros = dre_collection_get_all('professionals');
+    $pros_clean = array_values(array_filter($pros, function($p) use ($pro_id) {
+        return ($p['id'] ?? '') !== $pro_id && ($p['professional_id'] ?? '') !== $pro_id;
+    }));
+    dre_collection_save_all('professionals', $pros_clean);
+
+    // Limpa também timers ativos e convites vinculados a este profissional
+    $timers = dre_collection_get_all('active_timers');
+    $timers_clean = array_values(array_filter($timers, function($t) use ($pro_id) {
+        return ($t['professional_id'] ?? '') !== $pro_id && ($t['id'] ?? '') !== $pro_id;
+    }));
+    dre_collection_save_all('active_timers', $timers_clean);
+
     http_response_code(200);
     header('Content-Type: application/json; charset=utf-8');
     echo json_encode(['ok' => true, 'message' => 'Profissional excluído.'], JSON_UNESCAPED_UNICODE);
