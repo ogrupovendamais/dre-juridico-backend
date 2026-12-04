@@ -8503,6 +8503,7 @@ document.addEventListener('click', ev => {
 let _liveTeamServerOffsetMs = 0;
 let _liveTeamTickInterval = null;
 let _liveTeamPollInterval = null;
+let _liveTeamStatesSig = null;
 
 function formatLiveHMS(ms) {
   const s = Math.max(0, Math.floor(ms / 1000));
@@ -8642,6 +8643,14 @@ async function refreshLiveTeamTimers(manual = false) {
       }).join('') + `</div>`;
     }
 
+    const sig = timers.map(t => `${t.professional_id || t.id}:${t.state}`).join('|');
+    const stateChanged = (_liveTeamStatesSig !== null && sig !== _liveTeamStatesSig);
+    _liveTeamStatesSig = sig;
+    if ((stateChanged || manual) && document.getElementById('horas-custo')?.classList.contains('active')) {
+      if (!manual && typeof refreshProductivity === 'function') setTimeout(refreshProductivity, 80);
+      if (typeof refreshTimeStudioAdmin === 'function') setTimeout(refreshTimeStudioAdmin, 80);
+    }
+
     if (!_liveTeamTickInterval) {
       _liveTeamTickInterval = setInterval(tickLiveTeamClocks, 1000);
     }
@@ -8653,6 +8662,13 @@ async function refreshLiveTeamTimers(manual = false) {
           refreshLiveTeamTimers(false);
         }
       }, 12000);
+      window.addEventListener('focus', () => {
+        const horasView = document.getElementById('horas-custo');
+        if (horasView && horasView.classList.contains('active') && user) {
+          refreshLiveTeamTimers(false);
+          if (typeof refreshProductivity === 'function') refreshProductivity();
+        }
+      });
     }
   } catch (err) {
     console.warn('Erro ao carregar Equipe Ao Vivo:', err);
