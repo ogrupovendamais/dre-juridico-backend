@@ -7027,6 +7027,39 @@ html.dark-mode div[style*="background:#fefce8"],
               </div>
             </div>
           </div>
+          <details id="ts-mail-config-box" style="margin-top:12px;border:1px solid #e2e8f0;border-radius:8px;padding:8px 12px;background:#f8fafc;">
+            <summary style="cursor:pointer;font-size:11.5px;font-weight:700;color:#334155;">⚙️ Configurar Disparo Automático (Token Resend ou SMTP)</summary>
+            <div style="display:flex;flex-direction:column;gap:8px;margin-top:10px;">
+              <label style="font-size:11px;font-weight:700;color:#475569;display:flex;flex-direction:column;gap:3px;">
+                Token API Resend (recomendado — gratuito, funciona em qualquer servidor)
+                <input type="password" id="mc-resend-key" placeholder="re_xxxxxxxx..." autocomplete="off" style="padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px;font-size:12px;" />
+              </label>
+              <div style="display:grid;grid-template-columns:2fr 1fr;gap:6px;">
+                <label style="font-size:11px;font-weight:700;color:#475569;display:flex;flex-direction:column;gap:3px;">
+                  Ou Servidor SMTP (ex: smtp.hostinger.com)
+                  <input type="text" id="mc-smtp-host" placeholder="smtp.hostinger.com" style="padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px;font-size:12px;" />
+                </label>
+                <label style="font-size:11px;font-weight:700;color:#475569;display:flex;flex-direction:column;gap:3px;">
+                  Porta
+                  <input type="number" id="mc-smtp-port" value="465" style="padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px;font-size:12px;" />
+                </label>
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+                <label style="font-size:11px;font-weight:700;color:#475569;display:flex;flex-direction:column;gap:3px;">
+                  Usuário / E-mail Remetente
+                  <input type="email" id="mc-smtp-user" placeholder="contato@seudominio.com" style="padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px;font-size:12px;" />
+                </label>
+                <label style="font-size:11px;font-weight:700;color:#475569;display:flex;flex-direction:column;gap:3px;">
+                  Senha SMTP
+                  <input type="password" id="mc-smtp-pass" placeholder="••••••••" autocomplete="off" style="padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px;font-size:12px;" />
+                </label>
+              </div>
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:4px;">
+                <span id="mc-status" style="font-size:11px;color:#64748b;"></span>
+                <button type="button" id="btn-save-mail-config" class="btn secondary" style="padding:5px 12px;font-size:11.5px;min-height:30px;">💾 Salvar Configuração</button>
+              </div>
+            </div>
+          </details>
         </div>
 
         <!-- Tabela de convites recentes -->
@@ -8754,5 +8787,5 @@ html.dark-mode div[style*="background:#fefce8"],
     <button type="button" id="btn-ok-install-dialog" class="btn" style="padding:6px 16px;font-size:13px;">Entendi</button>
   </div>
 </dialog>
-<script src="app.js?v=20261204_v16"></script>
+<script src="app.js?v=20261204_v17"></script>
 </body></html>

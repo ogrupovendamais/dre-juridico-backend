@@ -2067,13 +2067,20 @@ async function refreshTimeStudioAdmin(){
     `;
    }else{
     invitesContainer.innerHTML=validInvites.map(inv=>{
+     const expMs = inv.expires_at ? Date.parse(String(inv.expires_at).replace(' ', 'T')) : 0;
+     const isExpired = expMs > 0 && expMs < Date.now();
+     const isActive = (inv.status==='ATIVO' || inv.status==='PENDING') && !isExpired;
      let stBadge='';
-     if(inv.status==='ATIVO') stBadge='<span class="pill pill-success" style="font-size:10px;font-weight:700;">Ativo (48h)</span>';
-     else if(inv.status==='USADO') stBadge='<span class="pill pill-info" style="font-size:10px;font-weight:700;">Já Cadastrado</span>';
+     if(isActive) stBadge='<span class="pill pill-success" style="font-size:10px;font-weight:700;background:#dcfce7;color:#15803d;">Ativo (7 dias)</span>';
+     else if(inv.status==='USADO') stBadge='<span class="pill pill-info" style="font-size:10px;font-weight:700;background:#e0f2fe;color:#0369a1;">Já Cadastrado</span>';
      else stBadge='<span class="pill" style="background:#fee2e2;color:#b91c1c;font-size:10px;font-weight:700;">Expirado</span>';
 
      const invId = inv.id || inv.token || '';
      const name = inv.professional_name || 'Profissional';
+     const fullUrl = window.location.origin + (inv.invite_url || ('/timestudio/?invite=' + (inv.token || '')));
+     const mailSubj = 'Convite de Acesso ao Time Studio';
+     const mailBody = `Olá, ${name}!\n\nSegue o seu link de acesso ao Time Studio para apontamento de horas:\n${fullUrl}\n\nLink de uso único, válido por 7 dias.`;
+     const mailtoHref = `mailto:${encodeURIComponent(inv.email||'')}?subject=${encodeURIComponent(mailSubj)}&body=${encodeURIComponent(mailBody)}`;
 
      return `
       <div class="ts-invite-row" style="display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-bottom:1px solid #f1f5f9;font-size:12px;gap:8px;">
@@ -2081,8 +2088,9 @@ async function refreshTimeStudioAdmin(){
         <strong class="ts-invite-name" style="display:block;font-size:12.5px;color:#0f172a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(name)}</strong>
         <span class="ts-invite-email" style="font-size:11px;color:#64748b;">${esc(inv.email)}</span>
        </div>
-       <div style="display:flex;align-items:center;gap:8px;">
+       <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
         ${stBadge}
+        ${isActive ? `<button type="button" class="btn secondary" data-copy-invite="${esc(fullUrl)}" title="Copiar link do convite" style="padding:3px 8px;font-size:11px;min-height:26px;">📋 Copiar</button><a href="${mailtoHref}" class="btn secondary" title="Enviar convite pelo seu app de e-mail" style="padding:3px 8px;font-size:11px;min-height:26px;text-decoration:none;display:inline-flex;align-items:center;">✉️ Enviar</a>` : ''}
         <button type="button" class="btn btn-outline-danger" data-del-invite="${esc(invId)}" data-invite-name="${esc(name)}" title="Excluir / Revogar este convite" style="padding:3px 8px;font-size:11px;min-height:26px;border-radius:6px;border:1px solid #fecaca;background:#fff;color:#dc2626;cursor:pointer;display:inline-flex;align-items:center;gap:4px;transition:all 0.15s;" onmouseover="this.style.background='#fef2f2'" onmouseout="this.style.background='#fff'">
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
           <span>Excluir</span>
@@ -2100,6 +2108,12 @@ async function refreshTimeStudioAdmin(){
 
 // Global click delegation for Approvals
 document.addEventListener('click',async ev=>{
+ const btnCopyInv=ev.target.closest('[data-copy-invite]');
+ if(btnCopyInv){
+  const u=btnCopyInv.dataset.copyInvite;
+  if(u) navigator.clipboard?.writeText(u).then(()=>showToast('✓ Link do convite copiado!','success'));
+  return;
+ }
  const btnDelInvite=ev.target.closest('[data-del-invite]');
  if(btnDelInvite&&canWrite()){
   const invId=btnDelInvite.dataset.delInvite;
@@ -2193,11 +2207,12 @@ $('#ts-invite-form')?.addEventListener('submit', async ev => {
       if (res?.email_sent) {
         statusBox.style.background = '#dcfce7';
         statusBox.style.color = '#15803d';
-        statusBox.textContent = `✓ E-mail de convite disparado automaticamente para ${email}`;
+        statusBox.textContent = `✓ E-mail de convite disparado automaticamente para ${email} (${res.email_method === 'resend' ? 'Resend' : res.email_method === 'smtp' ? 'SMTP' : 'Servidor'})`;
       } else {
         statusBox.style.background = '#fef3c7';
         statusBox.style.color = '#92400e';
-        statusBox.textContent = `⚠️ Link criado. Disparo automático indisponível neste servidor — envie manualmente por E-mail ou WhatsApp abaixo:`;
+        const reason = res?.email_error ? ` Motivo: ${res.email_error}` : '';
+        statusBox.textContent = `⚠️ Link ativo criado, mas o envio automático não disparou.${reason} Use "Enviar E-mail" ou "WhatsApp" abaixo, ou configure um Token Resend / SMTP.`;
       }
     }
     const mailSubj = `Convite de Acesso ao Time Studio`;
@@ -2218,6 +2233,43 @@ $('#ts-invite-form')?.addEventListener('submit', async ev => {
       submitBtn.disabled = false;
       submitBtn.innerHTML = originalText;
     }
+  }
+});
+
+$('#ts-mail-config-box')?.addEventListener('toggle', async (ev) => {
+  if (!ev.target.open) return;
+  try {
+    const cfg = await api('/timestudio/mail-config');
+    if ($('#mc-smtp-host') && cfg.smtp_host) $('#mc-smtp-host').value = cfg.smtp_host;
+    if ($('#mc-smtp-port') && cfg.smtp_port) $('#mc-smtp-port').value = cfg.smtp_port;
+    if ($('#mc-smtp-user') && cfg.smtp_user) $('#mc-smtp-user').value = cfg.smtp_user;
+    if ($('#mc-status')) {
+      $('#mc-status').textContent = cfg.has_resend
+        ? `Token Resend ativo (${cfg.resend_hint})`
+        : (cfg.has_smtp_pass ? `SMTP configurado (${cfg.smtp_host})` : 'Nenhum token/SMTP salvo');
+    }
+  } catch {}
+});
+$('#btn-save-mail-config')?.addEventListener('click', async () => {
+  const st = $('#mc-status');
+  try {
+    if (st) st.textContent = 'Salvando...';
+    const r = await api('/timestudio/mail-config', {
+      method: 'POST',
+      body: JSON.stringify({
+        resend_api_key: ($('#mc-resend-key')?.value || '').trim(),
+        smtp_host: ($('#mc-smtp-host')?.value || '').trim(),
+        smtp_port: Number($('#mc-smtp-port')?.value || 465),
+        smtp_user: ($('#mc-smtp-user')?.value || '').trim(),
+        smtp_pass: $('#mc-smtp-pass')?.value || '',
+      })
+    });
+    if ($('#mc-resend-key')) $('#mc-resend-key').value = '';
+    if ($('#mc-smtp-pass')) $('#mc-smtp-pass').value = '';
+    if (st) st.textContent = r.has_resend ? '✓ Token Resend salvo!' : (r.has_smtp ? '✓ SMTP salvo!' : '✓ Configuração salva.');
+    showToast('✓ Configuração de envio salva com sucesso!', 'success');
+  } catch (err) {
+    if (st) st.textContent = 'Erro: ' + err.message;
   }
 });
 

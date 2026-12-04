@@ -770,7 +770,7 @@ if ($ep_clean === 'timestudio/invites' && $method === 'POST') {
         'professional_id' => $prof_id,
         'professional_name' => $prof_name,
         'email' => $email,
-        'status' => 'PENDING',
+        'status' => 'ATIVO',
         'invite_url' => $invite_path,
         'created_at' => date('Y-m-d H:i:s'),
         'expires_at' => date('Y-m-d H:i:s', time() + 7 * 86400)
@@ -803,15 +803,50 @@ if ($ep_clean === 'timestudio/invites' && $method === 'POST') {
         $reply_to = trim((string)($current_sess['email'] ?? ''));
         $cfg_file = __DIR__ . '/db_config.php';
         $db_cfg = file_exists($cfg_file) ? (require $cfg_file) : [];
-        $smtp = is_array($db_cfg['smtp'] ?? null) ? $db_cfg['smtp'] : [];
-        $smtp_host = trim((string)($smtp['host'] ?? getenv('DRE_SMTP_HOST') ?: ''));
-        $smtp_port = (int)($smtp['port'] ?? getenv('DRE_SMTP_PORT') ?: 465);
-        $smtp_user = trim((string)($smtp['user'] ?? getenv('DRE_SMTP_USER') ?: ''));
-        $smtp_pass = (string)($smtp['pass'] ?? getenv('DRE_SMTP_PASS') ?: '');
-        $smtp_from = trim((string)($smtp['from'] ?? getenv('DRE_SMTP_FROM') ?: $smtp_user));
-        $smtp_from_name = trim((string)($smtp['from_name'] ?? 'DRE Jurídico'));
+        $saved_mail_list = dre_collection_get_all('mail_settings');
+        $saved_mail = is_array($saved_mail_list[0] ?? null) ? $saved_mail_list[0] : [];
 
-        if ($smtp_host !== '' && $smtp_user !== '' && $smtp_pass !== '') {
+        $resend_key = trim((string)($saved_mail['resend_api_key'] ?? ($db_cfg['resend_api_key'] ?? (getenv('DRE_RESEND_API_KEY') ?: ''))));
+        $smtp = is_array($db_cfg['smtp'] ?? null) ? $db_cfg['smtp'] : [];
+        $smtp_host = trim((string)($saved_mail['smtp_host'] ?? ($smtp['host'] ?? (getenv('DRE_SMTP_HOST') ?: ''))));
+        $smtp_port = (int)($saved_mail['smtp_port'] ?? ($smtp['port'] ?? (getenv('DRE_SMTP_PORT') ?: 465)));
+        $smtp_user = trim((string)($saved_mail['smtp_user'] ?? ($smtp['user'] ?? (getenv('DRE_SMTP_USER') ?: ''))));
+        $smtp_pass = (string)(!empty($saved_mail['smtp_pass']) ? $saved_mail['smtp_pass'] : ($smtp['pass'] ?? (getenv('DRE_SMTP_PASS') ?: '')));
+        $smtp_from = trim((string)($saved_mail['from_email'] ?? ($smtp['from'] ?? (getenv('DRE_SMTP_FROM') ?: ($smtp_user ?: 'onboarding@resend.dev')))));
+        $smtp_from_name = trim((string)($saved_mail['from_name'] ?? ($smtp['from_name'] ?? 'DRE Jurídico')));
+
+        if ($resend_key !== '' && function_exists('curl_init')) {
+            $email_method = 'resend';
+            $ch = curl_init('https://api.resend.com/emails');
+            $from_header = $smtp_from_name . ' <' . ($smtp_from !== '' ? $smtp_from : 'onboarding@resend.dev') . '>';
+            $payload_resend = [
+                'from' => $from_header,
+                'to' => [$email],
+                'subject' => "Convite de Acesso ao Time Studio · {$office_name}",
+                'html' => $html_body,
+            ];
+            if ($reply_to !== '') $payload_resend['reply_to'] = $reply_to;
+            curl_setopt_array($ch, [
+                CURLOPT_POST => true,
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_TIMEOUT => 10,
+                CURLOPT_HTTPHEADER => [
+                    'Authorization: Bearer ' . $resend_key,
+                    'Content-Type: application/json'
+                ],
+                CURLOPT_POSTFIELDS => json_encode($payload_resend, JSON_UNESCAPED_UNICODE)
+            ]);
+            $r_body = curl_exec($ch);
+            $r_code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            $r_err = curl_error($ch);
+            curl_close($ch);
+            if ($r_code >= 200 && $r_code < 300) {
+                $email_sent = true;
+            } else {
+                $r_json = json_decode((string)$r_body, true);
+                $email_error = $r_json['message'] ?? ($r_err ?: "Resend HTTP {$r_code}");
+            }
+        } elseif ($smtp_host !== '' && $smtp_user !== '' && $smtp_pass !== '') {
             $email_method = 'smtp';
             $proto = ($smtp_port === 465) ? 'ssl://' : 'tcp://';
             $sock = @stream_socket_client($proto . $smtp_host . ':' . $smtp_port, $errno, $errstr, 8);
@@ -881,6 +916,7 @@ if ($ep_clean === 'timestudio/invites' && $method === 'POST') {
 
     $new_invite['email_sent'] = (bool)$email_sent;
     $new_invite['email_method'] = $email_method;
+    $new_invite['email_error'] = $email_error ?? '';
     $new_invite['email_status'] = $email_sent ? 'sent' : 'manual_required';
 
     http_response_code(201);
@@ -889,13 +925,146 @@ if ($ep_clean === 'timestudio/invites' && $method === 'POST') {
     exit;
 }
 
+// 1.1 GET/POST /api/timestudio/mail-config (Token Resend ou SMTP pelo Painel)
+if ($ep_clean === 'timestudio/mail-config' && $method === 'GET') {
+    $saved_mail_list = dre_collection_get_all('mail_settings');
+    $s = is_array($saved_mail_list[0] ?? null) ? $saved_mail_list[0] : [];
+    http_response_code(200);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode([
+        'has_resend' => !empty($s['resend_api_key']),
+        'resend_hint' => !empty($s['resend_api_key']) ? (substr($s['resend_api_key'], 0, 5) . '...' . substr($s['resend_api_key'], -4)) : '',
+        'smtp_host' => $s['smtp_host'] ?? '',
+        'smtp_port' => (int)($s['smtp_port'] ?? 465),
+        'smtp_user' => $s['smtp_user'] ?? '',
+        'has_smtp_pass' => !empty($s['smtp_pass']),
+        'from_email' => $s['from_email'] ?? '',
+        'from_name' => $s['from_name'] ?? 'DRE Jurídico',
+    ], JSON_UNESCAPED_UNICODE);
+    exit;
+}
+if ($ep_clean === 'timestudio/mail-config' && $method === 'POST') {
+    $input = $get_request_json();
+    $saved_mail_list = dre_collection_get_all('mail_settings');
+    $prev = is_array($saved_mail_list[0] ?? null) ? $saved_mail_list[0] : [];
+    $rec = [
+        'id' => 'mail_default',
+        'resend_api_key' => array_key_exists('resend_api_key', $input) && trim((string)$input['resend_api_key']) !== '' ? trim((string)$input['resend_api_key']) : ($prev['resend_api_key'] ?? ''),
+        'smtp_host' => trim((string)($input['smtp_host'] ?? ($prev['smtp_host'] ?? ''))),
+        'smtp_port' => (int)($input['smtp_port'] ?? ($prev['smtp_port'] ?? 465)),
+        'smtp_user' => trim((string)($input['smtp_user'] ?? ($prev['smtp_user'] ?? ''))),
+        'smtp_pass' => array_key_exists('smtp_pass', $input) && (string)$input['smtp_pass'] !== '' ? (string)$input['smtp_pass'] : ($prev['smtp_pass'] ?? ''),
+        'from_email' => trim((string)($input['from_email'] ?? ($prev['from_email'] ?? ''))),
+        'from_name' => trim((string)($input['from_name'] ?? ($prev['from_name'] ?? 'DRE Jurídico'))),
+        'updated_at' => date('Y-m-d H:i:s'),
+    ];
+    if (!empty($input['clear_resend'])) $rec['resend_api_key'] = '';
+    dre_collection_save_all('mail_settings', [$rec]);
+    http_response_code(200);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode(['ok' => true, 'has_resend' => !empty($rec['resend_api_key']), 'has_smtp' => (!empty($rec['smtp_host']) && !empty($rec['smtp_user']))], JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
+// 1.2 GET /api/timestudio/invite/verify e POST /api/timestudio/invite/accept
+if ($ep_clean === 'timestudio/invite/verify' && $method === 'GET') {
+    $tok = trim((string)($_GET['token'] ?? ''));
+    $invites = dre_collection_get_all('timestudio_invites');
+    $found = null;
+    foreach ($invites as $inv) {
+        if (($inv['token'] ?? '') === $tok && $tok !== '') { $found = $inv; break; }
+    }
+    if (!$found) {
+        http_response_code(404);
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode(['detail' => 'Convite não encontrado.'], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+    if (($found['status'] ?? '') === 'USADO') {
+        http_response_code(410);
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode(['detail' => 'Este convite já foi utilizado.'], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+    if (!empty($found['expires_at']) && strtotime($found['expires_at']) < time()) {
+        http_response_code(410);
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode(['detail' => 'Este convite expirou. Solicite um novo link.'], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+    http_response_code(200);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode([
+        'professional_name' => $found['professional_name'] ?? 'Advogado(a)',
+        'office_name' => 'Banca Jurídica · DRE Jurídico',
+        'email' => $found['email'] ?? ''
+    ], JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
+if ($ep_clean === 'timestudio/invite/accept' && $method === 'POST') {
+    $input = $get_request_json();
+    $tok = trim((string)($input['token'] ?? ''));
+    $pwd = (string)($input['password'] ?? '');
+    if (strlen($pwd) < 6) {
+        http_response_code(422);
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode(['detail' => 'A senha deve ter no mínimo 6 caracteres.'], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+    $invites = dre_collection_get_all('timestudio_invites');
+    $idx = -1;
+    foreach ($invites as $i => $inv) {
+        if (($inv['token'] ?? '') === $tok && $tok !== '') { $idx = $i; break; }
+    }
+    if ($idx < 0 || ($invites[$idx]['status'] ?? '') === 'USADO' || (!empty($invites[$idx]['expires_at']) && strtotime($invites[$idx]['expires_at']) < time())) {
+        http_response_code(400);
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode(['detail' => 'Convite inválido, já utilizado ou expirado.'], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+    $inv = $invites[$idx];
+    $u = dre_user_upsert([
+        'email' => strtolower(trim((string)$inv['email'])),
+        'name' => $inv['professional_name'] ?? 'Advogado(a)',
+        'office_name' => 'Venda+ Tech Advocacia',
+        'password' => $pwd,
+        'role' => 'editor',
+        'title' => 'Associado(a)',
+    ]);
+    $invites[$idx]['status'] = 'USADO';
+    $invites[$idx]['used_at'] = date('Y-m-d H:i:s');
+    dre_collection_save_all('timestudio_invites', $invites);
+    $sess_token = 'dre_ts_' . bin2hex(random_bytes(16));
+    dre_session_create($sess_token, $u);
+    http_response_code(200);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode([
+        'token' => $sess_token,
+        'professional' => [
+            'id' => $inv['professional_id'] ?? $u['id'],
+            'name' => $u['name'],
+            'email' => $u['email'],
+            'role' => $u['role']
+        ]
+    ], JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
 // 2. GET /api/timestudio/invites (Listar Convites Enviados ao Time)
 if ($ep_clean === 'timestudio/invites' && $method === 'GET') {
     $invites = dre_collection_get_all('timestudio_invites');
-    // Remove qualquer registro demo antigo
+    // Remove qualquer registro demo antigo e normaliza status por data de expiração
     $clean_invites = [];
+    $now_ts = time();
     foreach ($invites as $inv) {
         if (stripos($inv['professional_name'] ?? '', 'Camila') === false && stripos($inv['email'] ?? '', 'camila') === false) {
+            $st = $inv['status'] ?? 'ATIVO';
+            if ($st === 'PENDING') $st = 'ATIVO';
+            if ($st === 'ATIVO' && !empty($inv['expires_at']) && strtotime($inv['expires_at']) < $now_ts) {
+                $st = 'EXPIRADO';
+            }
+            $inv['status'] = $st;
             $clean_invites[] = $inv;
         }
     }
