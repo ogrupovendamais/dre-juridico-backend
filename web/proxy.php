@@ -634,6 +634,21 @@ if ($ep_clean === 'timestudio/auth/sso' && $method === 'POST') {
 // 3. /api/timestudio/me Nativo
 if ($ep_clean === 'timestudio/me') {
     $contracts = dre_collection_get_all('contracts');
+    $custom_stages = dre_collection_get_all('contract_stages');
+    $stages_by_ct = [];
+    foreach ($custom_stages as $st) {
+        $cid_s = (string)($st['contract_id'] ?? '');
+        if ($cid_s !== '') $stages_by_ct[$cid_s][] = $st;
+    }
+    foreach ($contracts as &$ct_item) {
+        $cid_s = (string)($ct_item['id'] ?? '');
+        $existing_st = is_array($ct_item['stages'] ?? null) ? $ct_item['stages'] : [];
+        if (!empty($stages_by_ct[$cid_s])) {
+            $ct_item['stages'] = array_merge($existing_st, $stages_by_ct[$cid_s]);
+        }
+    }
+    unset($ct_item);
+    $custom_activities = dre_collection_get_all('activity_types');
     $sess_email = strtolower(trim((string)($current_sess['email'] ?? '')));
     $sess_name = trim((string)($current_sess['name'] ?? ''));
     $sess_name_norm = function_exists('mb_strtolower') ? mb_strtolower($sess_name, 'UTF-8') : strtolower($sess_name);
@@ -671,8 +686,77 @@ if ($ep_clean === 'timestudio/me') {
             'office_id' => 'banca-ativa',
             'office_name' => $current_sess['office'] ?? 'Venda+ Tech Advocacia'
         ],
-        'contracts' => $contracts
+        'contracts' => $contracts,
+        'activity_types' => $custom_activities
     ], JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
+// 3.1 POST /api/timestudio/stages e GET/POST /api/timestudio/activities (Cadastro rápido sincronizado)
+if ($ep_clean === 'timestudio/stages' && $method === 'POST') {
+    $input = $get_request_json();
+    $cid = trim((string)($input['contract_id'] ?? ''));
+    $name = trim((string)($input['stage_name'] ?? ($input['name'] ?? '')));
+    $planned = max(0.0, floatval($input['planned_hours'] ?? 0));
+    if ($cid === '' || $name === '') {
+        http_response_code(422);
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode(['detail' => 'Informe o contrato e o nome da etapa processual.'], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+    $stages = dre_collection_get_all('contract_stages');
+    $ct_count = 0;
+    foreach ($stages as $s) {
+        if ((string)($s['contract_id'] ?? '') === $cid) $ct_count++;
+    }
+    $new_st = [
+        'id' => 'stg-' . uniqid(),
+        'contract_id' => $cid,
+        'stage_name' => $name,
+        'name' => $name,
+        'stage_order' => $ct_count + 1,
+        'planned_hours' => $planned,
+        'created_at' => date('Y-m-d H:i:s')
+    ];
+    $stages[] = $new_st;
+    dre_collection_save_all('contract_stages', $stages);
+    http_response_code(201);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode($new_st, JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
+if ($ep_clean === 'timestudio/activities' && $method === 'GET') {
+    http_response_code(200);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode(dre_collection_get_all('activity_types'), JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
+if ($ep_clean === 'timestudio/activities' && $method === 'POST') {
+    $input = $get_request_json();
+    $name = trim((string)($input['name'] ?? ''));
+    if ($name === '') {
+        http_response_code(422);
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode(['detail' => 'Informe o nome do tipo de atividade.'], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+    $acts = dre_collection_get_all('activity_types');
+    foreach ($acts as $a) {
+        if (strcasecmp(trim((string)($a['name'] ?? '')), $name) === 0) {
+            http_response_code(200);
+            header('Content-Type: application/json; charset=utf-8');
+            echo json_encode($a, JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+    }
+    $new_act = ['id' => 'act-' . uniqid(), 'name' => $name, 'created_at' => date('Y-m-d H:i:s')];
+    $acts[] = $new_act;
+    dre_collection_save_all('activity_types', $acts);
+    http_response_code(201);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode($new_act, JSON_UNESCAPED_UNICODE);
     exit;
 }
 
@@ -2655,25 +2739,52 @@ if (strpos($ep_clean, 'productivity/professionals/') === 0 && $method === 'DELET
             }
         }
 
+        $all_stages = dre_collection_get_all('contract_stages');
+        $stages_by_ct = [];
+        foreach ($all_stages as $st) {
+            $cid_s = (string)($st['contract_id'] ?? '');
+            if ($cid_s !== '') $stages_by_ct[$cid_s][] = $st;
+        }
+
+        $tot_planned = 0.0;
         $contracts_out = [];
         foreach ($all_contracts as $ct) {
             $cid_c = (string)($ct['id'] ?? '');
             $area_c = trim((string)($specs_map[$cid_c] ?? ($ct['area'] ?? ($ct['legal_area'] ?? 'Geral'))));
             $h = $ct_hours[$cid_c] ?? ['actual' => 0.0, 'approved' => 0.0, 'pending' => 0.0, 'cost_cents' => 0];
+            $ct_st_list = [];
+            $ct_planned = 0.0;
+            foreach (($stages_by_ct[$cid_c] ?? []) as $st_row) {
+                $pl_h = floatval($st_row['planned_hours'] ?? 0);
+                $ct_planned += $pl_h;
+                $ct_st_list[] = [
+                    'id' => $st_row['id'],
+                    'stage_id' => $st_row['id'],
+                    'stage_name' => $st_row['stage_name'] ?? ($st_row['name'] ?? 'Etapa'),
+                    'stage_order' => intval($st_row['stage_order'] ?? 1),
+                    'planned_hours' => $pl_h,
+                    'actual_hours' => 0.0,
+                    'approved_hours' => 0.0,
+                    'pending_hours' => 0.0,
+                    'approved_cost' => 0.0,
+                ];
+            }
+            $tot_planned += $ct_planned;
             $contracts_out[] = [
                 'contract_id' => $cid_c,
                 'id' => $cid_c,
                 'title' => $ct['label'] ?? ($ct['name'] ?? ('Contrato #' . $cid_c)),
                 'area' => $area_c,
                 'customer_name' => $cust_by_id[(string)($ct['customer_id'] ?? '')] ?? ($ct['customer_name'] ?? 'Cliente'),
-                'planned_hours' => 0.0,
+                'planned_hours' => round($ct_planned, 2),
                 'actual_hours' => round($h['actual'], 2),
                 'approved_hours' => round($h['approved'], 2),
                 'pending_hours' => round($h['pending'], 2),
                 'approved_cost' => round($h['cost_cents'] / 100.0, 2),
-                'stages' => []
+                'stages' => $ct_st_list
             ];
             if (!isset($area_hours[$area_c])) $area_hours[$area_c] = ['area' => $area_c, 'planned_hours' => 0.0, 'actual_hours' => 0.0, 'approved_hours' => 0.0, 'cost_cents' => 0];
+            $area_hours[$area_c]['planned_hours'] += $ct_planned;
             $area_hours[$area_c]['actual_hours'] += $h['actual'];
             $area_hours[$area_c]['approved_hours'] += $h['approved'];
             $area_hours[$area_c]['cost_cents'] += $h['cost_cents'];
@@ -2697,13 +2808,13 @@ if (strpos($ep_clean, 'productivity/professionals/') === 0 && $method === 'DELET
         $out_stages = [
             'month' => $sel_month,
             'totals' => [
-                'planned_hours' => 0.0,
+                'planned_hours' => round($tot_planned, 2),
                 'actual_hours' => round($tot_actual, 2),
                 'approved_hours' => round($tot_approved, 2),
                 'pending_hours' => round($tot_pending, 2),
-                'saldo_hours' => round(0.0 - $tot_actual, 2),
-                'remaining_hours' => round(0.0 - $tot_actual, 2),
-                'desvio_percentual' => null,
+                'saldo_hours' => round($tot_planned - $tot_actual, 2),
+                'remaining_hours' => round($tot_planned - $tot_actual, 2),
+                'desvio_percentual' => ($tot_planned > 0 ? round((($tot_actual - $tot_planned) / $tot_planned) * 100, 1) : null),
                 'cost_approved_cents' => $tot_cost_cents,
                 'approved_cost' => round($tot_cost_cents / 100.0, 2),
                 'contracts_count' => count($contracts_out),

@@ -5,6 +5,7 @@
   // --- Global State ---
   let user = null;
   let contracts = [];
+  let customActivities = [];
   let timerInterval = null;
   const API_BASE = '/api/timestudio';
 
@@ -1103,6 +1104,115 @@
     }
   }
 
+  const DEFAULT_ACTIVITIES = [
+    { value: 'Petição / Manifestação', label: 'Petição / Manifestação' },
+    { value: 'Audiência / Sessão', label: 'Audiência / Sessão' },
+    { value: 'Análise de Documentos / Provas', label: 'Análise Documental' },
+    { value: 'Pesquisa Jurídica / Jurisprudência', label: 'Pesquisa Jurídica' },
+    { value: 'Atendimento / Reunião', label: 'Atendimento / Reunião' },
+    { value: 'Diligência / Despacho com Juiz', label: 'Diligência / Despacho' },
+    { value: 'Gestão de Prazos / Diligência Interna', label: 'Gestão de Prazos' },
+    { value: 'Outro Ato Processual', label: 'Outro Ato' }
+  ];
+
+  function renderActivitiesSelects(selectValue) {
+    const all = DEFAULT_ACTIVITIES.slice();
+    const seen = new Set(all.map(a => a.value.toLowerCase()));
+    (customActivities || []).forEach(ca => {
+      const nm = String(ca?.name || ca || '').trim();
+      if (nm && !seen.has(nm.toLowerCase())) {
+        seen.add(nm.toLowerCase());
+        all.push({ value: nm, label: nm });
+      }
+    });
+    const html = all.map(a => `<option value="${esc(a.value)}">${esc(a.label)}</option>`).join('');
+    [$('#timer-activity'), $('#manual-activity')].forEach(sel => {
+      if (!sel) return;
+      const prev = selectValue || sel.value;
+      sel.innerHTML = html;
+      if (prev && Array.from(sel.options).some(o => o.value === prev)) sel.value = prev;
+    });
+  }
+
+  let quickAddMode = 'stage';
+  let quickAddSource = 'timer';
+  function openQuickAddModal(mode, source) {
+    quickAddMode = mode;
+    quickAddSource = source;
+    const errEl = $('#ts-quick-add-err');
+    if (errEl) { errEl.style.display = 'none'; errEl.textContent = ''; }
+    if (mode === 'stage') {
+      const ctSel = source === 'manual' ? $('#manual-contract') : $('#timer-contract');
+      const ctId = ctSel?.value || '';
+      if (!ctId) {
+        alert('Selecione primeiro o Contrato / Processo para vincular a nova etapa.');
+        ctSel?.focus();
+        return;
+      }
+      const ctLabel = ctSel?.selectedOptions?.[0]?.textContent || 'Contrato selecionado';
+      if ($('#ts-quick-add-icon')) $('#ts-quick-add-icon').textContent = '⚖️';
+      if ($('#ts-quick-add-title')) $('#ts-quick-add-title').textContent = 'Nova Etapa Processual';
+      if ($('#ts-quick-add-sub')) $('#ts-quick-add-sub').textContent = `Vinculada a: ${ctLabel}`;
+      if ($('#ts-quick-add-name')) { $('#ts-quick-add-name').value = ''; $('#ts-quick-add-name').placeholder = 'Ex: Recurso Ordinário, Execução, Acordo...'; }
+      if ($('#ts-quick-add-hours-wrap')) $('#ts-quick-add-hours-wrap').style.display = 'block';
+      if ($('#ts-quick-add-hours')) $('#ts-quick-add-hours').value = '';
+    } else {
+      if ($('#ts-quick-add-icon')) $('#ts-quick-add-icon').textContent = '📝';
+      if ($('#ts-quick-add-title')) $('#ts-quick-add-title').textContent = 'Novo Tipo de Atividade';
+      if ($('#ts-quick-add-sub')) $('#ts-quick-add-sub').textContent = 'Fica disponível em todo o Time Studio';
+      if ($('#ts-quick-add-name')) { $('#ts-quick-add-name').value = ''; $('#ts-quick-add-name').placeholder = 'Ex: Sustentação Oral, Parecer, Negociação...'; }
+      if ($('#ts-quick-add-hours-wrap')) $('#ts-quick-add-hours-wrap').style.display = 'none';
+    }
+    if ($('#ts-quick-add-modal')) $('#ts-quick-add-modal').style.display = 'flex';
+    setTimeout(() => $('#ts-quick-add-name')?.focus(), 60);
+  }
+
+  $('#btn-ts-add-stage-timer')?.addEventListener('click', () => openQuickAddModal('stage', 'timer'));
+  $('#btn-ts-add-stage-manual')?.addEventListener('click', () => openQuickAddModal('stage', 'manual'));
+  $('#btn-ts-add-activity-timer')?.addEventListener('click', () => openQuickAddModal('activity', 'timer'));
+  $('#btn-ts-add-activity-manual')?.addEventListener('click', () => openQuickAddModal('activity', 'manual'));
+  $('#ts-quick-add-cancel')?.addEventListener('click', () => { if ($('#ts-quick-add-modal')) $('#ts-quick-add-modal').style.display = 'none'; });
+
+  $('#ts-quick-add-form')?.addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const name = ($('#ts-quick-add-name')?.value || '').trim();
+    const errEl = $('#ts-quick-add-err');
+    const submitBtn = $('#ts-quick-add-submit');
+    if (!name) return;
+    try {
+      if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Salvando...'; }
+      if (quickAddMode === 'stage') {
+        const ctId = (quickAddSource === 'manual' ? $('#manual-contract') : $('#timer-contract'))?.value || '';
+        const planned = parseFloat($('#ts-quick-add-hours')?.value || '0') || 0;
+        const created = await api('/stages', { method: 'POST', body: JSON.stringify({ contract_id: ctId, stage_name: name, planned_hours: planned }) });
+        const ctObj = contracts.find(c => String(c.id) === String(ctId));
+        if (ctObj) {
+          ctObj.stages = Array.isArray(ctObj.stages) ? ctObj.stages : [];
+          ctObj.stages.push(created);
+          try { localStorage.setItem('timestudio_contracts', JSON.stringify(contracts)); } catch {}
+        }
+        if ($('#timer-contract')?.value === ctId) {
+          populateStagesForContract(ctId, $('#timer-stage'));
+          if (quickAddSource === 'timer' && $('#timer-stage')) $('#timer-stage').value = created.id;
+        }
+        if ($('#manual-contract')?.value === ctId) {
+          populateStagesForContract(ctId, $('#manual-stage'));
+          if (quickAddSource === 'manual' && $('#manual-stage')) $('#manual-stage').value = created.id;
+        }
+      } else {
+        const created = await api('/activities', { method: 'POST', body: JSON.stringify({ name }) });
+        customActivities.push(created);
+        try { localStorage.setItem('timestudio_activities', JSON.stringify(customActivities)); } catch {}
+        renderActivitiesSelects(created.name || name);
+      }
+      if ($('#ts-quick-add-modal')) $('#ts-quick-add-modal').style.display = 'none';
+    } catch (ex) {
+      if (errEl) { errEl.textContent = ex.message || 'Erro ao salvar.'; errEl.style.display = 'block'; }
+    } finally {
+      if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Salvar'; }
+    }
+  });
+
   // --- Invite Verification & Acceptance ---
   async function checkInviteToken() {
     const urlParams = new URLSearchParams(window.location.search);
@@ -1437,6 +1547,10 @@
       const me = await api('/me');
       user = me.professional;
       contracts = me.contracts || [];
+      if (Array.isArray(me.activity_types)) {
+        customActivities = me.activity_types;
+        try { localStorage.setItem('timestudio_activities', JSON.stringify(customActivities)); } catch (e) {}
+      }
       try {
         localStorage.setItem('timestudio_user', JSON.stringify(user));
         localStorage.setItem('timestudio_contracts', JSON.stringify(contracts));
@@ -1447,6 +1561,7 @@
       if (cachedUser) {
         user = JSON.parse(cachedUser);
         contracts = JSON.parse(localStorage.getItem('timestudio_contracts') || '[]');
+        customActivities = JSON.parse(localStorage.getItem('timestudio_activities') || '[]');
       } else {
         logout();
         return;
@@ -1462,6 +1577,7 @@
     $('#btn-logout').style.display = 'inline-block';
 
     renderContractsSelects();
+    renderActivitiesSelects();
     renderReminderControls();
     renderTimerUI();
     try { loadHistory(); } catch(e){}
