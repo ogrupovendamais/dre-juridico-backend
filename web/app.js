@@ -2858,16 +2858,36 @@ async function refreshGovernance(){
 $('#gov-user-form')?.addEventListener('submit',async e=>{
  e.preventDefault();if(user?.role!=='admin'||mobile())return;
  const statusEl=$('#gov-status');
- if(statusEl){statusEl.style.color='var(--brand-navy,#010E38)';statusEl.textContent='Cadastrando colaborador...';}
+ const emVal=($('#gov-email')?.value||'').trim();
+ const pwVal=$('#gov-password')?.value||'';
+ const roleVal=$('#gov-role')?.value||'viewer';
+ if(statusEl){statusEl.style.color='var(--brand-navy,#010E38)';statusEl.textContent='Cadastrando colaborador e disparando e-mail...';}
  try{
-  await api('/governance/users',{method:'POST',body:JSON.stringify({email:$('#gov-email').value,password:$('#gov-password').value,role:$('#gov-role').value})});
+  const res=await api('/governance/users',{method:'POST',body:JSON.stringify({email:emVal,password:pwVal,role:roleVal})});
   e.target.reset();
-  if(statusEl){statusEl.style.color='#16a34a';statusEl.textContent='Usuário cadastrado com sucesso!';}
   await refreshGovernance();
-  setTimeout(()=>{
-   switchGovTab('tab-usuarios-ativos');
-   if(statusEl) statusEl.textContent='';
-  },900);
+  if(statusEl){
+   if(res?.email_sent){
+    statusEl.style.color='#16a34a';
+    statusEl.textContent=`✓ Usuário cadastrado e e-mail com senha temporária enviado para ${emVal}!`;
+    setTimeout(()=>{switchGovTab('tab-usuarios-ativos');if(statusEl)statusEl.textContent='';},1800);
+   }else{
+    const subj='Seu acesso ao DRE Jurídico';
+    const bodyTxt=`Olá!\n\nSeu acesso ao DRE Jurídico foi liberado:\nLink: ${window.location.origin}/\nE-mail: ${emVal}\nSenha temporária: ${pwVal}\n\nPor segurança, altere sua senha após o primeiro acesso.`;
+    const mailHref=`mailto:${encodeURIComponent(emVal)}?subject=${encodeURIComponent(subj)}&body=${encodeURIComponent(bodyTxt)}`;
+    statusEl.style.color='#92400e';
+    statusEl.innerHTML=`<div style="background:#fef3c7;border:1px solid #fde68a;padding:10px 12px;border-radius:8px;display:flex;flex-direction:column;gap:8px;">
+      <span>⚠️ <strong>Usuário cadastrado</strong>, mas o disparo automático não foi enviado.${res?.email_error?` Motivo: ${esc(res.email_error)}`:''}</span>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a href="${mailHref}" class="btn secondary" style="padding:5px 12px;font-size:12px;min-height:30px;text-decoration:none;">✉️ Enviar E-mail Agora</a>
+        <button type="button" class="btn secondary" id="btn-copy-gov-creds" style="padding:5px 12px;font-size:12px;min-height:30px;">📋 Copiar Credenciais</button>
+      </div>
+    </div>`;
+    $('#btn-copy-gov-creds')?.addEventListener('click',()=>{
+     navigator.clipboard?.writeText(bodyTxt).then(()=>showToast('✓ Credenciais copiadas!','success'));
+    });
+   }
+  }
  }catch(err){
   if(statusEl){statusEl.style.color='#dc2626';statusEl.textContent='Erro ao cadastrar: '+err.message;}
  }

@@ -73,6 +73,141 @@ $content_type = 'application/json; charset=utf-8';
 $current_sess = !empty($auth_bearer_token) ? dre_session_get($auth_bearer_token) : null;
 $actor_name = $current_sess['name'] ?? ($current_sess['email'] ?? 'Sistema');
 
+// Helper centralizado para envio de e-mail transacional (Resend API -> SMTP -> PHP mail)
+function dre_send_transactional_email($to_email, $subject_plain, $html_body, $reply_to = '') {
+    $res = ['sent' => false, 'method' => 'none', 'error' => ''];
+    if (!filter_var($to_email, FILTER_VALIDATE_EMAIL)) {
+        $res['error'] = 'E-mail de destino inválido.';
+        return $res;
+    }
+    $host = $_SERVER['HTTP_HOST'] ?? 'dre.grupovendamaistech.cloud';
+    $domain_host = preg_replace('/:\d+$/', '', $host);
+    $subject = '=?UTF-8?B?' . base64_encode($subject_plain) . '?=';
+    $cfg_file = __DIR__ . '/db_config.php';
+    $db_cfg = file_exists($cfg_file) ? (require $cfg_file) : [];
+    $saved_mail_list = dre_collection_get_all('mail_settings');
+    $saved_mail = is_array($saved_mail_list[0] ?? null) ? $saved_mail_list[0] : [];
+
+    $resend_key = trim((string)($saved_mail['resend_api_key'] ?? ($db_cfg['resend_api_key'] ?? (getenv('DRE_RESEND_API_KEY') ?: ''))));
+    $smtp = is_array($db_cfg['smtp'] ?? null) ? $db_cfg['smtp'] : [];
+    $smtp_host = trim((string)($saved_mail['smtp_host'] ?? ($smtp['host'] ?? (getenv('DRE_SMTP_HOST') ?: ''))));
+    $smtp_port = (int)($saved_mail['smtp_port'] ?? ($smtp['port'] ?? (getenv('DRE_SMTP_PORT') ?: 465)));
+    $smtp_user = trim((string)($saved_mail['smtp_user'] ?? ($smtp['user'] ?? (getenv('DRE_SMTP_USER') ?: ''))));
+    $smtp_pass = (string)(!empty($saved_mail['smtp_pass']) ? $saved_mail['smtp_pass'] : ($smtp['pass'] ?? (getenv('DRE_SMTP_PASS') ?: '')));
+    $smtp_from = trim((string)($saved_mail['from_email'] ?? ($smtp['from'] ?? (getenv('DRE_SMTP_FROM') ?: ($smtp_user ?: 'onboarding@resend.dev')))));
+    $smtp_from_name = trim((string)($saved_mail['from_name'] ?? ($smtp['from_name'] ?? 'DRE Jurídico')));
+
+    if ($resend_key !== '' && function_exists('curl_init')) {
+        $res['method'] = 'resend';
+        $ch = curl_init('https://api.resend.com/emails');
+        $from_header = $smtp_from_name . ' <' . ($smtp_from !== '' ? $smtp_from : 'onboarding@resend.dev') . '>';
+        $payload = [
+            'from' => $from_header,
+            'to' => [$to_email],
+            'subject' => $subject_plain,
+            'html' => $html_body,
+        ];
+        if ($reply_to !== '') $payload['reply_to'] = $reply_to;
+        curl_setopt_array($ch, [
+            CURLOPT_POST => true,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT => 10,
+            CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . $resend_key, 'Content-Type: application/json'],
+            CURLOPT_POSTFIELDS => json_encode($payload, JSON_UNESCAPED_UNICODE)
+        ]);
+        $r_body = curl_exec($ch);
+        $r_code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $r_err = curl_error($ch);
+        curl_close($ch);
+        if ($r_code >= 200 && $r_code < 300) {
+            $res['sent'] = true;
+        } else {
+            $r_json = json_decode((string)$r_body, true);
+            $res['error'] = $r_json['message'] ?? ($r_err ?: "Resend HTTP {$r_code}");
+        }
+        return $res;
+    }
+
+    if ($smtp_host !== '' && $smtp_user !== '' && $smtp_pass !== '') {
+        $res['method'] = 'smtp';
+        $proto = ($smtp_port === 465) ? 'ssl://' : 'tcp://';
+        $sock = @stream_socket_client($proto . $smtp_host . ':' . $smtp_port, $errno, $errstr, 8);
+        if (!$sock) {
+            $res['error'] = "Conexão SMTP falhou ({$errstr})";
+            return $res;
+        }
+        stream_set_timeout($sock, 8);
+        $read_smtp = function() use ($sock) {
+            $resp = '';
+            while (($line = fgets($sock, 512)) !== false) {
+                $resp .= $line;
+                if (isset($line[3]) && $line[3] === ' ') break;
+            }
+            return $resp;
+        };
+        $cmd_smtp = function($cmd) use ($sock, $read_smtp) {
+            fwrite($sock, $cmd . "\r\n");
+            return $read_smtp();
+        };
+        $read_smtp();
+        $ehlo = $cmd_smtp('EHLO ' . ($domain_host ?: 'localhost'));
+        if ($smtp_port === 587 && stripos($ehlo, 'STARTTLS') !== false) {
+            $cmd_smtp('STARTTLS');
+            @stream_socket_enable_crypto($sock, true, STREAM_CRYPTO_METHOD_TLS_CLIENT);
+            $cmd_smtp('EHLO ' . ($domain_host ?: 'localhost'));
+        }
+        $cmd_smtp('AUTH LOGIN');
+        $cmd_smtp(base64_encode($smtp_user));
+        $auth_res = $cmd_smtp(base64_encode($smtp_pass));
+        if (strpos($auth_res, '235') === 0) {
+            $cmd_smtp('MAIL FROM:<' . $smtp_from . '>');
+            $cmd_smtp('RCPT TO:<' . $to_email . '>');
+            $data_res = $cmd_smtp('DATA');
+            if (strpos($data_res, '354') === 0) {
+                $msg_headers = implode("\r\n", [
+                    'MIME-Version: 1.0',
+                    'Content-Type: text/html; charset=UTF-8',
+                    'From: =?UTF-8?B?' . base64_encode($smtp_from_name) . '?= <' . $smtp_from . '>',
+                    'To: <' . $to_email . '>',
+                    ($reply_to !== '' ? 'Reply-To: ' . $reply_to : 'Reply-To: ' . $smtp_from),
+                    'Subject: ' . $subject,
+                ]);
+                $send_res = $cmd_smtp($msg_headers . "\r\n\r\n" . $html_body . "\r\n.");
+                $res['sent'] = (strpos($send_res, '250') === 0);
+                if (!$res['sent']) $res['error'] = trim($send_res);
+            } else {
+                $res['error'] = trim($data_res);
+            }
+        } else {
+            $res['error'] = 'Falha na autenticação SMTP: ' . trim($auth_res);
+        }
+        $cmd_smtp('QUIT');
+        fclose($sock);
+        return $res;
+    }
+
+    $from_email = 'nao-responder@' . ($domain_host !== '127.0.0.1' && $domain_host !== 'localhost' ? $domain_host : 'grupovendamaistech.cloud');
+    $headers = implode("\r\n", [
+        'MIME-Version: 1.0',
+        'Content-Type: text/html; charset=UTF-8',
+        'From: DRE Juridico <' . $from_email . '>',
+        'Reply-To: ' . ($reply_to !== '' ? $reply_to : $from_email),
+        'X-Mailer: PHP/' . phpversion()
+    ]);
+    $is_local = in_array($domain_host, ['127.0.0.1', 'localhost'], true);
+    if ($is_local) {
+        $res['error'] = 'Configure um Token Resend ou SMTP (em Diagnóstico → Horas & Custo → Configurar Disparo Automático) para enviar do servidor local.';
+    } elseif (function_exists('mail')) {
+        $res['method'] = 'php_mail';
+        $res['sent'] = @mail($to_email, $subject, $html_body, $headers, '-f' . $from_email);
+        if (!$res['sent']) $res['sent'] = @mail($to_email, $subject, $html_body, $headers);
+        if (!$res['sent']) $res['error'] = 'PHP mail() bloqueado pela hospedagem. Configure um Token Resend ou SMTP da Hostinger.';
+    } else {
+        $res['error'] = 'Configure um Token Resend ou SMTP para disparar e-mails.';
+    }
+    return $res;
+}
+
 // Endpoint auxiliar de diagnóstico de infraestrutura (somente leitura)
 if ($ep_clean === 'health' && $method === 'GET') {
     dre_pdo($db_driver);
@@ -132,22 +267,54 @@ if ($ep_clean === 'governance/users') {
         $em = strtolower(trim($input['email'] ?? ''));
         $r = trim($input['role'] ?? 'editor');
         $pw = trim($input['password'] ?? '123456');
+        $mail_res = ['sent' => false, 'method' => 'none', 'error' => 'E-mail não informado.'];
         if (!empty($em)) {
             if ($em === 'admin@vendamaistech.com.br' || strpos($em, 'vendamais') !== false) {
                 $r = 'support';
             }
+            $office_name = trim((string)($current_sess['office'] ?? 'Venda+ Tech Advocacia'));
             dre_user_upsert([
                 'email' => $em,
                 'name' => trim($input['name'] ?? explode('@', $em)[0]),
                 'role' => $r,
                 'password' => $pw,
-                'office_name' => $current_sess['office'] ?? 'Almeida Braatz Advocacia',
+                'office_name' => $office_name,
             ]);
             dre_audit_add($actor_name, 'Cadastro de Usuário', $em);
+
+            $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+            $host = $_SERVER['HTTP_HOST'] ?? 'dre.grupovendamaistech.cloud';
+            $login_url = $scheme . '://' . $host . '/';
+            $role_labels = ['admin' => 'Administrador', 'editor' => 'Editor (Financeiro)', 'viewer' => 'Visualizador (Leitura)', 'support' => 'Suporte Técnico'];
+            $role_label = $role_labels[$r] ?? $r;
+            $safe_office = htmlspecialchars($office_name, ENT_QUOTES, 'UTF-8');
+            $safe_em = htmlspecialchars($em, ENT_QUOTES, 'UTF-8');
+            $safe_pw = htmlspecialchars($pw, ENT_QUOTES, 'UTF-8');
+            $safe_role = htmlspecialchars($role_label, ENT_QUOTES, 'UTF-8');
+            $safe_url = htmlspecialchars($login_url, ENT_QUOTES, 'UTF-8');
+
+            $welcome_html = "<!DOCTYPE html><html><body style=\"font-family:Arial,sans-serif;color:#1e293b;line-height:1.6;\">"
+                . "<div style=\"max-width:560px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;\">"
+                . "<h2 style=\"color:#010E38;margin-top:0;\">Seu acesso ao DRE Jurídico foi liberado</h2>"
+                . "<p>Você recebeu acesso ao painel de <strong>{$safe_office}</strong> com o perfil <strong>{$safe_role}</strong>.</p>"
+                . "<div style=\"background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:14px;margin:16px 0;\">"
+                . "<div><strong>E-mail de acesso:</strong> {$safe_em}</div>"
+                . "<div><strong>Senha temporária:</strong> <code>{$safe_pw}</code></div>"
+                . "</div>"
+                . "<p style=\"margin:20px 0;\"><a href=\"{$safe_url}\" style=\"background:#010E38;color:#ffffff;padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:bold;display:inline-block;\">Acessar DRE Jurídico</a></p>"
+                . "<p style=\"font-size:12px;color:#64748b;\">Por segurança, recomendamos alterar sua senha em <strong>Usuários → Segurança da Conta</strong> após o primeiro acesso.</p>"
+                . "</div></body></html>";
+            $mail_res = dre_send_transactional_email($em, "Seu acesso ao DRE Jurídico · {$office_name}", $welcome_html, trim((string)($current_sess['email'] ?? '')));
         }
         http_response_code(201);
         header('Content-Type: application/json; charset=utf-8');
-        echo json_encode(['ok' => true], JSON_UNESCAPED_UNICODE);
+        echo json_encode([
+            'ok' => true,
+            'email' => $em,
+            'email_sent' => (bool)$mail_res['sent'],
+            'email_method' => $mail_res['method'],
+            'email_error' => $mail_res['error']
+        ], JSON_UNESCAPED_UNICODE);
         exit;
     }
 
@@ -838,144 +1005,26 @@ if ($ep_clean === 'timestudio/invites' && $method === 'POST') {
     array_unshift($invites, $new_invite);
     dre_collection_save_all('timestudio_invites', $invites);
 
-    // Disparo de e-mail: usa SMTP autenticado (se configurado em db_config.php/env) ou PHP mail() com envelope -f
-    $email_sent = false;
-    $email_method = 'none';
-    if (filter_var($email, FILTER_VALIDATE_EMAIL)) {
-        $office_name = trim((string)($current_sess['company_name'] ?? 'DRE Jurídico'));
-        $subject = '=?UTF-8?B?' . base64_encode("Convite de Acesso ao Time Studio · {$office_name}") . '?=';
-        $safe_name = htmlspecialchars($prof_name, ENT_QUOTES, 'UTF-8');
-        $safe_office = htmlspecialchars($office_name, ENT_QUOTES, 'UTF-8');
-        $safe_url = htmlspecialchars($full_invite_url, ENT_QUOTES, 'UTF-8');
-        $html_body = "<!DOCTYPE html><html><body style=\"font-family:Arial,sans-serif;color:#1e293b;line-height:1.6;\">"
-            . "<div style=\"max-width:560px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;\">"
-            . "<h2 style=\"color:#010E38;margin-top:0;\">Convite para o Time Studio</h2>"
-            . "<p>Olá, <strong>{$safe_name}</strong>!</p>"
-            . "<p>Você recebeu um convite de <strong>{$safe_office}</strong> para acessar o <strong>Time Studio PWA</strong> e registrar seus apontamentos de horas e atividades.</p>"
-            . "<p style=\"margin:22px 0;\"><a href=\"{$safe_url}\" style=\"background:#010E38;color:#ffffff;padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:bold;display:inline-block;\">Acessar Time Studio</a></p>"
-            . "<p style=\"font-size:12px;color:#64748b;\">Se o botão não abrir, copie e cole este link no navegador:<br>{$safe_url}</p>"
-            . "<p style=\"font-size:12px;color:#64748b;\">Este link é de uso único e válido por 7 dias.</p>"
-            . "</div></body></html>";
+    // Disparo de e-mail via helper centralizado (Resend API -> SMTP -> PHP mail)
+    $office_name = trim((string)($current_sess['company_name'] ?? 'DRE Jurídico'));
+    $safe_name = htmlspecialchars($prof_name, ENT_QUOTES, 'UTF-8');
+    $safe_office = htmlspecialchars($office_name, ENT_QUOTES, 'UTF-8');
+    $safe_url = htmlspecialchars($full_invite_url, ENT_QUOTES, 'UTF-8');
+    $html_body = "<!DOCTYPE html><html><body style=\"font-family:Arial,sans-serif;color:#1e293b;line-height:1.6;\">"
+        . "<div style=\"max-width:560px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;\">"
+        . "<h2 style=\"color:#010E38;margin-top:0;\">Convite para o Time Studio</h2>"
+        . "<p>Olá, <strong>{$safe_name}</strong>!</p>"
+        . "<p>Você recebeu um convite de <strong>{$safe_office}</strong> para acessar o <strong>Time Studio PWA</strong> e registrar seus apontamentos de horas e atividades.</p>"
+        . "<p style=\"margin:22px 0;\"><a href=\"{$safe_url}\" style=\"background:#010E38;color:#ffffff;padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:bold;display:inline-block;\">Acessar Time Studio</a></p>"
+        . "<p style=\"font-size:12px;color:#64748b;\">Se o botão não abrir, copie e cole este link no navegador:<br>{$safe_url}</p>"
+        . "<p style=\"font-size:12px;color:#64748b;\">Este link é de uso único e válido por 7 dias.</p>"
+        . "</div></body></html>";
+    $mail_res = dre_send_transactional_email($email, "Convite de Acesso ao Time Studio · {$office_name}", $html_body, trim((string)($current_sess['email'] ?? '')));
 
-        $domain_host = preg_replace('/:\d+$/', '', $host);
-        $reply_to = trim((string)($current_sess['email'] ?? ''));
-        $cfg_file = __DIR__ . '/db_config.php';
-        $db_cfg = file_exists($cfg_file) ? (require $cfg_file) : [];
-        $saved_mail_list = dre_collection_get_all('mail_settings');
-        $saved_mail = is_array($saved_mail_list[0] ?? null) ? $saved_mail_list[0] : [];
-
-        $resend_key = trim((string)($saved_mail['resend_api_key'] ?? ($db_cfg['resend_api_key'] ?? (getenv('DRE_RESEND_API_KEY') ?: ''))));
-        $smtp = is_array($db_cfg['smtp'] ?? null) ? $db_cfg['smtp'] : [];
-        $smtp_host = trim((string)($saved_mail['smtp_host'] ?? ($smtp['host'] ?? (getenv('DRE_SMTP_HOST') ?: ''))));
-        $smtp_port = (int)($saved_mail['smtp_port'] ?? ($smtp['port'] ?? (getenv('DRE_SMTP_PORT') ?: 465)));
-        $smtp_user = trim((string)($saved_mail['smtp_user'] ?? ($smtp['user'] ?? (getenv('DRE_SMTP_USER') ?: ''))));
-        $smtp_pass = (string)(!empty($saved_mail['smtp_pass']) ? $saved_mail['smtp_pass'] : ($smtp['pass'] ?? (getenv('DRE_SMTP_PASS') ?: '')));
-        $smtp_from = trim((string)($saved_mail['from_email'] ?? ($smtp['from'] ?? (getenv('DRE_SMTP_FROM') ?: ($smtp_user ?: 'onboarding@resend.dev')))));
-        $smtp_from_name = trim((string)($saved_mail['from_name'] ?? ($smtp['from_name'] ?? 'DRE Jurídico')));
-
-        if ($resend_key !== '' && function_exists('curl_init')) {
-            $email_method = 'resend';
-            $ch = curl_init('https://api.resend.com/emails');
-            $from_header = $smtp_from_name . ' <' . ($smtp_from !== '' ? $smtp_from : 'onboarding@resend.dev') . '>';
-            $payload_resend = [
-                'from' => $from_header,
-                'to' => [$email],
-                'subject' => "Convite de Acesso ao Time Studio · {$office_name}",
-                'html' => $html_body,
-            ];
-            if ($reply_to !== '') $payload_resend['reply_to'] = $reply_to;
-            curl_setopt_array($ch, [
-                CURLOPT_POST => true,
-                CURLOPT_RETURNTRANSFER => true,
-                CURLOPT_TIMEOUT => 10,
-                CURLOPT_HTTPHEADER => [
-                    'Authorization: Bearer ' . $resend_key,
-                    'Content-Type: application/json'
-                ],
-                CURLOPT_POSTFIELDS => json_encode($payload_resend, JSON_UNESCAPED_UNICODE)
-            ]);
-            $r_body = curl_exec($ch);
-            $r_code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-            $r_err = curl_error($ch);
-            curl_close($ch);
-            if ($r_code >= 200 && $r_code < 300) {
-                $email_sent = true;
-            } else {
-                $r_json = json_decode((string)$r_body, true);
-                $email_error = $r_json['message'] ?? ($r_err ?: "Resend HTTP {$r_code}");
-            }
-        } elseif ($smtp_host !== '' && $smtp_user !== '' && $smtp_pass !== '') {
-            $email_method = 'smtp';
-            $proto = ($smtp_port === 465) ? 'ssl://' : 'tcp://';
-            $sock = @stream_socket_client($proto . $smtp_host . ':' . $smtp_port, $errno, $errstr, 8);
-            if ($sock) {
-                stream_set_timeout($sock, 8);
-                $read_smtp = function() use ($sock) {
-                    $resp = '';
-                    while (($line = fgets($sock, 512)) !== false) {
-                        $resp .= $line;
-                        if (isset($line[3]) && $line[3] === ' ') break;
-                    }
-                    return $resp;
-                };
-                $cmd_smtp = function($cmd) use ($sock, $read_smtp) {
-                    fwrite($sock, $cmd . "\r\n");
-                    return $read_smtp();
-                };
-                $read_smtp();
-                $ehlo = $cmd_smtp('EHLO ' . ($domain_host ?: 'localhost'));
-                if ($smtp_port === 587 && stripos($ehlo, 'STARTTLS') !== false) {
-                    $cmd_smtp('STARTTLS');
-                    @stream_socket_enable_crypto($sock, true, STREAM_CRYPTO_METHOD_TLS_CLIENT);
-                    $cmd_smtp('EHLO ' . ($domain_host ?: 'localhost'));
-                }
-                $cmd_smtp('AUTH LOGIN');
-                $cmd_smtp(base64_encode($smtp_user));
-                $auth_res = $cmd_smtp(base64_encode($smtp_pass));
-                if (strpos($auth_res, '235') === 0) {
-                    $cmd_smtp('MAIL FROM:<' . $smtp_from . '>');
-                    $cmd_smtp('RCPT TO:<' . $email . '>');
-                    $data_res = $cmd_smtp('DATA');
-                    if (strpos($data_res, '354') === 0) {
-                        $msg_headers = implode("\r\n", [
-                            'MIME-Version: 1.0',
-                            'Content-Type: text/html; charset=UTF-8',
-                            'From: =?UTF-8?B?' . base64_encode($smtp_from_name) . '?= <' . $smtp_from . '>',
-                            'To: <' . $email . '>',
-                            ($reply_to !== '' ? 'Reply-To: ' . $reply_to : 'Reply-To: ' . $smtp_from),
-                            'Subject: ' . $subject,
-                        ]);
-                        $send_res = $cmd_smtp($msg_headers . "\r\n\r\n" . $html_body . "\r\n.");
-                        $email_sent = (strpos($send_res, '250') === 0);
-                    }
-                }
-                $cmd_smtp('QUIT');
-                fclose($sock);
-            }
-        } else {
-            $from_email = 'nao-responder@' . ($domain_host !== '127.0.0.1' && $domain_host !== 'localhost' ? $domain_host : 'grupovendamaistech.cloud');
-            $headers = implode("\r\n", [
-                'MIME-Version: 1.0',
-                'Content-Type: text/html; charset=UTF-8',
-                'From: DRE Juridico <' . $from_email . '>',
-                'Reply-To: ' . ($reply_to !== '' ? $reply_to : $from_email),
-                'X-Mailer: PHP/' . phpversion()
-            ]);
-            $is_local = in_array($domain_host, ['127.0.0.1', 'localhost'], true);
-            if (!$is_local && function_exists('mail')) {
-                $email_method = 'php_mail';
-                $email_sent = @mail($email, $subject, $html_body, $headers, '-f' . $from_email);
-                if (!$email_sent) {
-                    $email_sent = @mail($email, $subject, $html_body, $headers);
-                }
-            }
-        }
-    }
-
-    $new_invite['email_sent'] = (bool)$email_sent;
-    $new_invite['email_method'] = $email_method;
-    $new_invite['email_error'] = $email_error ?? '';
-    $new_invite['email_status'] = $email_sent ? 'sent' : 'manual_required';
+    $new_invite['email_sent'] = (bool)$mail_res['sent'];
+    $new_invite['email_method'] = $mail_res['method'];
+    $new_invite['email_error'] = $mail_res['error'];
+    $new_invite['email_status'] = $mail_res['sent'] ? 'sent' : 'manual_required';
 
     http_response_code(201);
     header('Content-Type: application/json; charset=utf-8');
