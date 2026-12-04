@@ -1027,16 +1027,21 @@ if ($ep_clean === 'timestudio/invite/accept' && $method === 'POST') {
     $u = dre_user_upsert([
         'email' => strtolower(trim((string)$inv['email'])),
         'name' => $inv['professional_name'] ?? 'Advogado(a)',
-        'office_name' => 'Venda+ Tech Advocacia',
+        'office_name' => $inv['office_name'] ?? 'Venda+ Tech Advocacia',
         'password' => $pwd,
         'role' => 'editor',
         'title' => 'Associado(a)',
     ]);
+    if (!$u) {
+        http_response_code(500);
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode(['detail' => 'Erro ao criar usuário do associado.'], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+    $sess_token = dre_session_create($u, 28800);
     $invites[$idx]['status'] = 'USADO';
     $invites[$idx]['used_at'] = date('Y-m-d H:i:s');
     dre_collection_save_all('timestudio_invites', $invites);
-    $sess_token = 'dre_ts_' . bin2hex(random_bytes(16));
-    dre_session_create($sess_token, $u);
     http_response_code(200);
     header('Content-Type: application/json; charset=utf-8');
     echo json_encode([
