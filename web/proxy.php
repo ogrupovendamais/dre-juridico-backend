@@ -953,9 +953,52 @@ if ($ep_clean === 'finance/close' && $method === 'POST') {
 }
 
 if ($ep_clean === 'timestudio/approvals' || strpos($ep_clean, 'timestudio/approvals') === 0) {
+    $all_logs = dre_collection_get_all('worklogs');
+    $pros_all = dre_collection_get_all('professionals');
+    $cts_all = dre_collection_get_all('contracts');
+    $pro_map = [];
+    foreach ($pros_all as $pr) {
+        $pro_map[(string)($pr['id'] ?? $pr['professional_id'] ?? '')] = $pr;
+    }
+    $ct_map = [];
+    foreach ($cts_all as $ct) {
+        $ct_map[(string)($ct['id'] ?? '')] = $ct;
+    }
+    $out_logs = [];
+    foreach ($all_logs as $wl) {
+        $pid = (string)($wl['professional_id'] ?? '');
+        $cid = (string)($wl['contract_id'] ?? '');
+        $pr = $pro_map[$pid] ?? null;
+        $ct = $ct_map[$cid] ?? null;
+        $mins = max(0, intval($wl['minutes'] ?? 0));
+        $hourly_c = $pr ? intval($pr['hourly_cost_cents'] ?? 0) : intval($wl['hourly_cost_cents'] ?? 0);
+        $cost_c = isset($wl['cost_cents']) && intval($wl['cost_cents']) > 0
+            ? intval($wl['cost_cents'])
+            : intval(round(($mins / 60.0) * $hourly_c));
+        $wdate = (string)($wl['work_date'] ?? ($wl['date'] ?? date('Y-m-d')));
+        $out_logs[] = [
+            'id' => (string)($wl['id'] ?? ''),
+            'work_date' => $wdate,
+            'professional_id' => $pid,
+            'professional_name' => (string)($wl['professional_name'] ?? ($pr['name'] ?? 'Profissional')),
+            'contract_id' => $cid,
+            'contract_label' => (string)($wl['contract_label'] ?? ($ct['label'] ?? ($ct['name'] ?? 'Contrato'))),
+            'stage_id' => $wl['stage_id'] ?? null,
+            'activity_type' => (string)($wl['activity_type'] ?? ''),
+            'description' => (string)($wl['description'] ?? ''),
+            'minutes' => $mins,
+            'cost_cents' => $cost_c,
+            'status' => (string)($wl['status'] ?? 'approved'),
+            'created_at' => (string)($wl['created_at'] ?? $wdate)
+        ];
+    }
+    usort($out_logs, function($a, $b) {
+        $cmp = strcmp($b['work_date'], $a['work_date']);
+        return $cmp !== 0 ? $cmp : strcmp($b['created_at'], $a['created_at']);
+    });
     http_response_code(200);
     header('Content-Type: application/json; charset=utf-8');
-    echo json_encode([], JSON_UNESCAPED_UNICODE);
+    echo json_encode($out_logs, JSON_UNESCAPED_UNICODE);
     exit;
 }
 
