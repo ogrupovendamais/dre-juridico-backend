@@ -1601,13 +1601,14 @@ async function refreshProductivity(){if(!user)return;try{
         ${(d?.contracts||[]).map((x,idx)=>{
           const margin=x.candidate_margin_pct;
           let marginBadge='<span class="pill" style="background:#f1f5f9;color:#64748b;font-weight:700;">ND</span>';
-          if(margin!==null){
-            if(margin>=50){
-              marginBadge=`<span class="pill" style="background:#dcfce7;color:#15803d;font-weight:800;white-space:nowrap;">+${margin}%</span>`;
-            } else if(margin>=20){
-              marginBadge=`<span class="pill" style="background:#fef3c7;color:#b45309;font-weight:800;white-space:nowrap;">+${margin}%</span>`;
+          if(margin!==null && margin!==undefined && Number.isFinite(Number(margin))){
+            const mNum=Number(margin);
+            if(mNum>=50){
+              marginBadge=`<span class="pill" style="background:#dcfce7;color:#15803d;font-weight:800;white-space:nowrap;">+${mNum}%</span>`;
+            } else if(mNum>=20){
+              marginBadge=`<span class="pill" style="background:#fef3c7;color:#b45309;font-weight:800;white-space:nowrap;">+${mNum}%</span>`;
             } else {
-              marginBadge=`<span class="pill" style="background:#fee2e2;color:#b91c1c;font-weight:800;white-space:nowrap;">${margin}%</span>`;
+              marginBadge=`<span class="pill" style="background:#fee2e2;color:#b91c1c;font-weight:800;white-space:nowrap;">${mNum}%</span>`;
             }
           }
           const alertBadge=x.possible_double_counting 

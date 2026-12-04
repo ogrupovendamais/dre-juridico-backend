@@ -2344,22 +2344,125 @@ if (strpos($ep_clean, 'productivity/professionals/') === 0 && $method === 'DELET
 
     // 4. Intercepta /api/productivity (Horas, Custo & Rentabilidade)
     if ($ep_clean === 'productivity' && ($http_code !== 200 || empty($response) || $is_local_sess || $is_self_handled)) {
-        $sel_month = !empty($_GET['month']) ? trim($_GET['month']) : date('Y-m');
+        $sel_month = isset($_GET['month']) ? trim((string)$_GET['month']) : date('Y-m');
         $all_contracts = dre_collection_get_all('contracts');
         $all_worklogs = dre_collection_get_all('worklogs');
         $all_pros = dre_collection_get_all('professionals');
 
+        // Indexa profissionais por id e nome normalizado para recuperar valor-hora e cargo
+        $pro_by_id = [];
+        $pro_by_name = [];
+        foreach ($all_pros as $pr) {
+            $pid_k = (string)($pr['id'] ?? $pr['professional_id'] ?? '');
+            $pnm_k = function_exists('mb_strtolower') ? mb_strtolower(trim((string)($pr['name'] ?? '')), 'UTF-8') : strtolower(trim((string)($pr['name'] ?? '')));
+            if ($pid_k !== '') $pro_by_id[$pid_k] = $pr;
+            if ($pnm_k !== '') $pro_by_name[$pnm_k] = $pr;
+        }
+
         $tot_mins = 0;
         $tot_cost_cents = 0;
+        $ct_agg = [];
+        $pro_agg = [];
+
         foreach ($all_worklogs as $wl) {
-            $tot_mins += intval($wl['minutes'] ?? 0);
+            $wl_date = (string)($wl['date'] ?? $wl['work_date'] ?? '');
+            if ($sel_month !== '' && $wl_date !== '' && strpos($wl_date, $sel_month) !== 0) {
+                continue;
+            }
+            $mins = max(0, intval($wl['minutes'] ?? 0));
+            $cid_wl = (string)($wl['contract_id'] ?? '');
+            $pid_wl = (string)($wl['professional_id'] ?? '');
+            $pnm_wl = trim((string)($wl['professional_name'] ?? 'Advogado(a)'));
+            $pnm_wl_norm = function_exists('mb_strtolower') ? mb_strtolower($pnm_wl, 'UTF-8') : strtolower($pnm_wl);
+
+            $matched_pro = ($pid_wl !== '' && isset($pro_by_id[$pid_wl])) ? $pro_by_id[$pid_wl]
+                         : (($pnm_wl_norm !== '' && isset($pro_by_name[$pnm_wl_norm])) ? $pro_by_name[$pnm_wl_norm] : null);
+            $canon_pid = $matched_pro ? (string)($matched_pro['id'] ?? $matched_pro['professional_id'] ?? $pid_wl) : ($pid_wl ?: ('pro_' . md5($pnm_wl_norm)));
+            $hourly_cents = $matched_pro ? intval($matched_pro['hourly_cost_cents'] ?? 0) : intval($wl['hourly_cost_cents'] ?? 0);
+            $wl_cost_cents = isset($wl['cost_cents']) && intval($wl['cost_cents']) > 0
+                ? intval($wl['cost_cents'])
+                : intval(round(($mins / 60.0) * $hourly_cents));
+
+            $tot_mins += $mins;
+            $tot_cost_cents += $wl_cost_cents;
+
+            if ($cid_wl !== '') {
+                if (!isset($ct_agg[$cid_wl])) {
+                    $ct_agg[$cid_wl] = ['minutes' => 0, 'cost_hours_cents' => 0, 'pros' => []];
+                }
+                $ct_agg[$cid_wl]['minutes'] += $mins;
+                $ct_agg[$cid_wl]['cost_hours_cents'] += $wl_cost_cents;
+                if (!isset($ct_agg[$cid_wl]['pros'][$canon_pid])) {
+                    $pro_label = $matched_pro
+                        ? ($matched_pro['name'] . (!empty($matched_pro['role']) ? ' (' . $matched_pro['role'] . ')' : ''))
+                        : $pnm_wl;
+                    $ct_agg[$cid_wl]['pros'][$canon_pid] = [
+                        'id' => $canon_pid,
+                        'name' => $pro_label,
+                        'minutes' => 0,
+                        'cost_hours_cents' => 0
+                    ];
+                }
+                $ct_agg[$cid_wl]['pros'][$canon_pid]['minutes'] += $mins;
+                $ct_agg[$cid_wl]['pros'][$canon_pid]['cost_hours_cents'] += $wl_cost_cents;
+            }
+
+            if (!isset($pro_agg[$canon_pid])) {
+                $pro_agg[$canon_pid] = ['minutes' => 0, 'cost_hours_cents' => 0, 'contracts' => []];
+            }
+            $pro_agg[$canon_pid]['minutes'] += $mins;
+            $pro_agg[$canon_pid]['cost_hours_cents'] += $wl_cost_cents;
+            if ($cid_wl !== '') {
+                if (!isset($pro_agg[$canon_pid]['contracts'][$cid_wl])) {
+                    $pro_agg[$canon_pid]['contracts'][$cid_wl] = [
+                        'id' => $cid_wl,
+                        'label' => (string)($wl['contract_label'] ?? $cid_wl),
+                        'minutes' => 0,
+                        'cost_hours_cents' => 0
+                    ];
+                }
+                $pro_agg[$canon_pid]['contracts'][$cid_wl]['minutes'] += $mins;
+                $pro_agg[$canon_pid]['contracts'][$cid_wl]['cost_hours_cents'] += $wl_cost_cents;
+            }
+        }
+
+        $contracts_out = [];
+        foreach ($all_contracts as $ct) {
+            $cid_c = (string)($ct['id'] ?? '');
+            $agg = $ct_agg[$cid_c] ?? ['minutes' => 0, 'cost_hours_cents' => 0, 'pros' => []];
+            $rev_cents = intval($ct['revenue_titles_cents'] ?? $ct['monthly_value_cents'] ?? $ct['fee_cents'] ?? 0);
+            if ($rev_cents === 0 && isset($ct['valor']) && is_numeric($ct['valor'])) {
+                $rev_cents = intval(round(floatval($ct['valor']) * 100));
+            } elseif ($rev_cents === 0 && isset($ct['value']) && is_numeric($ct['value'])) {
+                $rev_cents = intval(round(floatval($ct['value']) * 100));
+            }
+            $cost_c = $agg['cost_hours_cents'];
+            $margin_pct = ($rev_cents > 0) ? round((($rev_cents - $cost_c) / $rev_cents) * 100, 1) : null;
+
+            $ct['minutes'] = $agg['minutes'];
+            $ct['cost_hours_cents'] = $cost_c;
+            $ct['revenue_titles_cents'] = $rev_cents;
+            $ct['candidate_margin_pct'] = $margin_pct;
+            $ct['possible_double_counting'] = false;
+            $ct['professionals'] = array_values($agg['pros']);
+            $contracts_out[] = $ct;
+        }
+
+        $pros_out = [];
+        foreach ($all_pros as $pr) {
+            $pid_p = (string)($pr['id'] ?? $pr['professional_id'] ?? '');
+            $pagg = $pro_agg[$pid_p] ?? ['minutes' => 0, 'cost_hours_cents' => 0, 'contracts' => []];
+            $pr['minutes'] = $pagg['minutes'];
+            $pr['cost_hours_cents'] = $pagg['cost_hours_cents'];
+            $pr['contracts'] = array_values($pagg['contracts']);
+            $pros_out[] = $pr;
         }
 
         $out_prod = [
             'month' => $sel_month,
             'totals' => ['minutes' => $tot_mins, 'cost_hours_cents' => $tot_cost_cents],
-            'contracts' => $all_contracts,
-            'professionals' => $all_pros,
+            'contracts' => $contracts_out,
+            'professionals' => $pros_out,
             'warnings' => []
         ];
         http_response_code(200);
