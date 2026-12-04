@@ -44,7 +44,9 @@
 
   function initDesktopControls() {
     const instBtn = $('#btn-ts-install');
+    const exeBtn = $('#btn-ts-exe');
     if (instBtn && (isStandalonePwa() || window.dreDesktop?.isDesktopApp)) instBtn.style.display = 'none';
+    if (exeBtn && window.dreDesktop?.isDesktopApp) exeBtn.style.display = 'none';
     if (window.dreDesktop?.onCommand) {
       window.dreDesktop.onCommand((cmd) => {
         const cur = getTimerState();

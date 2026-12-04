@@ -13,3 +13,5 @@ hostinger_public_html/db_config.php
 **/storage/*.json
 **/storage/.legacy_migrated
 
+
+web/timestudio/downloads/*.exe
