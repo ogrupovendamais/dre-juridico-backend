@@ -23,6 +23,25 @@
     const btn = $('#btn-ts-install');
     if (btn) btn.style.display = 'none';
   });
+  function syncPipUI(st) {
+    if (!pipWindow || pipWindow.closed) return;
+    const pipClock = pipWindow.document.getElementById('pip-clock');
+    const pipPause = pipWindow.document.getElementById('pip-pause');
+    const pipStop = pipWindow.document.getElementById('pip-stop');
+    const s = st || getTimerState();
+    if (pipClock) {
+      pipClock.textContent = formatTime(getElapsedMs(s));
+      pipClock.style.color = s.state === 'running' ? '#FDE047' : (s.state === 'paused' ? '#94A3B8' : '#64748B');
+    }
+    if (pipPause) {
+      pipPause.textContent = s.state === 'running' ? '⏸️ Pausar' : (s.state === 'paused' ? '▶ Retomar' : '▶ Iniciar');
+    }
+    if (pipStop) {
+      pipStop.disabled = (s.state === 'stopped');
+      pipStop.style.opacity = (s.state === 'stopped') ? '0.45' : '1';
+    }
+  }
+
   function initDesktopControls() {
     const instBtn = $('#btn-ts-install');
     if (instBtn && isStandalonePwa()) instBtn.style.display = 'none';
@@ -47,29 +66,60 @@
       pipBtn.addEventListener('click', async () => {
         try {
           if (pipWindow && !pipWindow.closed) { pipWindow.close(); pipWindow = null; return; }
-          pipWindow = await window.documentPictureInPicture.requestWindow({ width: 290, height: 155 });
+          pipWindow = await window.documentPictureInPicture.requestWindow({ width: 310, height: 170 });
           const st = getTimerState();
           const ct = (contracts || []).find(c => String(c.id) === String(st.contractId || ''));
           pipWindow.document.body.style.cssText = 'margin:0;padding:12px 14px;background:#010E38;color:#fff;font-family:system-ui,-apple-system,sans-serif;display:flex;flex-direction:column;justify-content:space-between;height:100vh;box-sizing:border-box;';
           pipWindow.document.body.innerHTML = `
-            <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;color:#94A3B8;">
+            <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;color:#94A3B8;gap:6px;">
               <strong style="color:#EBB52C;letter-spacing:.4px;">TIME STUDIO · AO VIVO</strong>
-              <span style="max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(ct ? ct.label : 'Cronômetro')}</span>
+              <span style="max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(ct ? ct.label : 'Cronômetro')}</span>
+              <button id="pip-close" title="Fechar Mini-Timer" style="background:rgba(255,255,255,0.1);border:1px solid rgba(255,255,255,0.2);color:#CBD5E1;border-radius:6px;padding:2px 7px;font-size:11px;cursor:pointer;">✕</button>
             </div>
             <div id="pip-clock" style="font-size:32px;font-weight:900;font-family:monospace;text-align:center;color:#FDE047;letter-spacing:1px;">${formatTime(getElapsedMs(st))}</div>
             <div style="display:flex;gap:8px;justify-content:center;">
-              <button id="pip-pause" style="flex:1;padding:6px 10px;border-radius:6px;border:1px solid rgba(255,255,255,0.2);background:rgba(255,255,255,0.1);color:#fff;font-weight:700;font-size:11.5px;cursor:pointer;">Pausar / Retomar</button>
-              <button id="pip-stop" style="flex:1;padding:6px 10px;border-radius:6px;border:none;background:#EF4444;color:#fff;font-weight:700;font-size:11.5px;cursor:pointer;">Finalizar</button>
+              <button id="pip-pause" style="flex:1;padding:7px 10px;border-radius:6px;border:1px solid rgba(255,255,255,0.25);background:rgba(255,255,255,0.12);color:#fff;font-weight:700;font-size:12px;cursor:pointer;">⏸️ Pausar</button>
+              <button id="pip-stop" style="flex:1;padding:7px 10px;border-radius:6px;border:none;background:#EF4444;color:#fff;font-weight:700;font-size:12px;cursor:pointer;">⏹ Finalizar</button>
             </div>
           `;
+          syncPipUI(st);
+          let pipStopArmed = false;
+          let pipStopTimer = null;
+          pipWindow.document.getElementById('pip-close')?.addEventListener('click', () => {
+            if (pipWindow && !pipWindow.closed) pipWindow.close();
+            pipWindow = null;
+          });
           pipWindow.document.getElementById('pip-pause')?.addEventListener('click', () => {
             const cur = getTimerState();
-            if (cur.state === 'running') $('#btn-timer-pause')?.click();
-            else if (cur.state === 'paused') $('#btn-timer-resume')?.click();
-            else $('#btn-timer-start')?.click();
+            if (cur.state === 'running') {
+              pauseCurrentTimer();
+            } else if (cur.state === 'paused') {
+              resumeCurrentTimer();
+            } else {
+              $('#btn-timer-start')?.click();
+            }
+            syncPipUI();
           });
           pipWindow.document.getElementById('pip-stop')?.addEventListener('click', () => {
-            $('#btn-timer-stop')?.click();
+            const cur = getTimerState();
+            if (cur.state === 'stopped') return;
+            const stopBtn = pipWindow.document.getElementById('pip-stop');
+            if (!pipStopArmed) {
+              pipStopArmed = true;
+              if (stopBtn) { stopBtn.textContent = '✓ Confirmar?'; stopBtn.style.background = '#16A34A'; }
+              pipStopTimer = setTimeout(() => {
+                pipStopArmed = false;
+                if (stopBtn && pipWindow && !pipWindow.closed) { stopBtn.textContent = '⏹ Finalizar'; stopBtn.style.background = '#EF4444'; }
+              }, 4000);
+              return;
+            }
+            if (pipStopTimer) clearTimeout(pipStopTimer);
+            pipStopArmed = false;
+            finishCurrentTimer(true);
+            if (stopBtn && pipWindow && !pipWindow.closed) {
+              stopBtn.textContent = '✓ Salvo!';
+              setTimeout(() => { if (pipWindow && !pipWindow.closed) pipWindow.close(); pipWindow = null; }, 900);
+            }
           });
         } catch {}
       });
@@ -367,6 +417,7 @@
       display.textContent = formatTime(getElapsedMs(st));
       display.className = 'timer-clock' + (st.state === 'running' ? ' running' : (st.state === 'paused' ? ' paused' : ''));
     }
+    syncPipUI(st);
 
     if (badge) {
       badge.className = `timer-state-tag ${st.state}`;
@@ -836,7 +887,7 @@
     });
   });
 
-  $('#btn-timer-pause')?.addEventListener('click', () => {
+  function pauseCurrentTimer() {
     const st = getTimerState();
     if (st.state !== 'running') return;
     const total = (Date.now() - st.startedAt) + st.accumulatedMs;
@@ -845,28 +896,29 @@
       state: 'paused',
       startedAt: 0,
       accumulatedMs: total,
-      description: $('#timer-desc').value.trim()
+      description: ($('#timer-desc')?.value || st.description || '').trim()
     });
-  });
+  }
 
-  $('#btn-timer-resume')?.addEventListener('click', () => {
+  function resumeCurrentTimer() {
     const st = getTimerState();
     if (st.state !== 'paused') return;
     saveTimerState({
       ...st,
       state: 'running',
       startedAt: Date.now(),
-      description: $('#timer-desc').value.trim()
+      description: ($('#timer-desc')?.value || st.description || '').trim()
     });
-  });
+  }
 
-  $('#btn-timer-stop')?.addEventListener('click', () => {
+  function finishCurrentTimer(skipConfirm = false) {
     const st = getTimerState();
+    if (st.state === 'stopped') return;
     const elapsedMs = getElapsedMs(st);
     const minutes = Math.max(1, Math.round(elapsedMs / 60000));
-    const description = ($('#timer-desc').value || st.description || '').trim();
+    const description = ($('#timer-desc')?.value || st.description || '').trim();
 
-    if (!confirm(`Finalizar cronômetro com ${minutes} minuto(s) registrado(s)?`)) {
+    if (!skipConfirm && !confirm(`Finalizar cronômetro com ${minutes} minuto(s) registrado(s)?`)) {
       return;
     }
 
@@ -883,7 +935,6 @@
       description: description
     });
 
-    // Reset timer
     closeReminderModal();
     document.title = 'Time Studio | DRE Jurídico';
     saveTimerState({
@@ -897,9 +948,14 @@
       lastReminderMinute: 0
     });
     if ($('#timer-desc')) $('#timer-desc').value = '';
+    if (!skipConfirm) {
+      alert('Apontamento registrado com sucesso! O registro foi adicionado à fila de sincronização.');
+    }
+  }
 
-    alert('Apontamento registrado com sucesso! O registro foi adicionado à fila de sincronização.');
-  });
+  $('#btn-timer-pause')?.addEventListener('click', () => pauseCurrentTimer());
+  $('#btn-timer-resume')?.addEventListener('click', () => resumeCurrentTimer());
+  $('#btn-timer-stop')?.addEventListener('click', () => finishCurrentTimer(false));
 
   // Keep description synced
   $('#timer-desc')?.addEventListener('input', e => {
