@@ -759,6 +759,11 @@ if ($ep_clean === 'timestudio/invites' && $method === 'POST') {
     }
 
     $token = bin2hex(random_bytes(16));
+    $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+    $host = $_SERVER['HTTP_HOST'] ?? 'dre.grupovendamaistech.cloud';
+    $invite_path = '/timestudio/?invite=' . $token;
+    $full_invite_url = $scheme . '://' . $host . $invite_path;
+
     $new_invite = [
         'id' => 'inv-' . uniqid(),
         'token' => $token,
@@ -766,7 +771,7 @@ if ($ep_clean === 'timestudio/invites' && $method === 'POST') {
         'professional_name' => $prof_name,
         'email' => $email,
         'status' => 'PENDING',
-        'invite_url' => '/timestudio/?invite=' . $token,
+        'invite_url' => $invite_path,
         'created_at' => date('Y-m-d H:i:s'),
         'expires_at' => date('Y-m-d H:i:s', time() + 7 * 86400)
     ];
@@ -774,6 +779,42 @@ if ($ep_clean === 'timestudio/invites' && $method === 'POST') {
     $invites = dre_collection_get_all('timestudio_invites');
     array_unshift($invites, $new_invite);
     dre_collection_save_all('timestudio_invites', $invites);
+
+    // Tenta disparo automático de e-mail via PHP mail() (Hostinger / SMTP local)
+    $email_sent = false;
+    if (filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        $office_name = trim((string)($current_sess['company_name'] ?? 'DRE Jurídico'));
+        $subject = '=?UTF-8?B?' . base64_encode("Convite de Acesso ao Time Studio · {$office_name}") . '?=';
+        $safe_name = htmlspecialchars($prof_name, ENT_QUOTES, 'UTF-8');
+        $safe_office = htmlspecialchars($office_name, ENT_QUOTES, 'UTF-8');
+        $safe_url = htmlspecialchars($full_invite_url, ENT_QUOTES, 'UTF-8');
+        $html_body = "<!DOCTYPE html><html><body style=\"font-family:Arial,sans-serif;color:#1e293b;line-height:1.6;\">"
+            . "<div style=\"max-width:560px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;\">"
+            . "<h2 style=\"color:#010E38;margin-top:0;\">Convite para o Time Studio</h2>"
+            . "<p>Olá, <strong>{$safe_name}</strong>!</p>"
+            . "<p>Você recebeu um convite de <strong>{$safe_office}</strong> para acessar o <strong>Time Studio PWA</strong> e registrar seus apontamentos de horas e atividades.</p>"
+            . "<p style=\"margin:22px 0;\"><a href=\"{$safe_url}\" style=\"background:#010E38;color:#ffffff;padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:bold;display:inline-block;\">Acessar Time Studio</a></p>"
+            . "<p style=\"font-size:12px;color:#64748b;\">Se o botão não abrir, copie e cole este link no navegador:<br>{$safe_url}</p>"
+            . "<p style=\"font-size:12px;color:#64748b;\">Este link é de uso único e válido por 7 dias.</p>"
+            . "</div></body></html>";
+        $domain_host = preg_replace('/:\d+$/', '', $host);
+        $from_email = 'nao-responder@' . ($domain_host !== '127.0.0.1' && $domain_host !== 'localhost' ? $domain_host : 'grupovendamaistech.cloud');
+        $headers = implode("\r\n", [
+            'MIME-Version: 1.0',
+            'Content-Type: text/html; charset=UTF-8',
+            'From: DRE Juridico <' . $from_email . '>',
+            'Reply-To: ' . ($current_sess['email'] ?? $from_email),
+            'X-Mailer: PHP/' . phpversion()
+        ]);
+        // Evita travamento em Windows local sem servidor SMTP configurado
+        $is_local = in_array($domain_host, ['127.0.0.1', 'localhost'], true);
+        if (!$is_local && function_exists('mail')) {
+            $email_sent = @mail($email, $subject, $html_body, $headers);
+        }
+    }
+
+    $new_invite['email_sent'] = (bool)$email_sent;
+    $new_invite['email_status'] = $email_sent ? 'sent' : 'manual_required';
 
     http_response_code(201);
     header('Content-Type: application/json; charset=utf-8');

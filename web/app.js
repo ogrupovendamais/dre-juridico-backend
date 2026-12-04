@@ -2172,7 +2172,7 @@ $('#ts-invite-form')?.addEventListener('submit', async ev => {
   const originalText = submitBtn ? submitBtn.innerHTML : '';
   if (submitBtn) {
     submitBtn.disabled = true;
-    submitBtn.innerHTML = '<span>⏳ Gerando link...</span>';
+    submitBtn.innerHTML = '<span>⏳ Gerando e enviando...</span>';
   }
   try {
     const res = await api('/timestudio/invites', {
@@ -2181,14 +2181,35 @@ $('#ts-invite-form')?.addEventListener('submit', async ev => {
     });
     const invitePath = (res && res.invite_url) ? res.invite_url : ('/timestudio/?invite=' + (res?.token || profId));
     const fullUrl = window.location.origin + invitePath;
+    const profName = res?.professional_name || ($('#ts-invite-pro')?.selectedOptions?.[0]?.textContent || 'Advogado(a)');
     const resultBox = $('#ts-invite-result');
     const linkInput = $('#ts-invite-link-input');
+    const statusBox = $('#ts-invite-email-status');
+    const mailtoBtn = $('#btn-ts-send-mailto');
+    const waBtn = $('#btn-ts-send-whatsapp');
+
     if (linkInput) linkInput.value = fullUrl;
+    if (statusBox) {
+      if (res?.email_sent) {
+        statusBox.style.background = '#dcfce7';
+        statusBox.style.color = '#15803d';
+        statusBox.textContent = `✓ E-mail de convite disparado automaticamente para ${email}`;
+      } else {
+        statusBox.style.background = '#fef3c7';
+        statusBox.style.color = '#92400e';
+        statusBox.textContent = `⚠️ Link criado. Disparo automático indisponível neste servidor — envie manualmente por E-mail ou WhatsApp abaixo:`;
+      }
+    }
+    const mailSubj = `Convite de Acesso ao Time Studio`;
+    const mailBody = `Olá, ${profName}!\n\nSegue o seu link de acesso ao Time Studio para apontamento de horas:\n${fullUrl}\n\nLink de uso único, válido por 7 dias.`;
+    if (mailtoBtn) mailtoBtn.href = `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent(mailSubj)}&body=${encodeURIComponent(mailBody)}`;
+    if (waBtn) waBtn.href = `https://wa.me/?text=${encodeURIComponent(mailBody)}`;
+
     if (resultBox) {
       resultBox.style.display = 'block';
       resultBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
-    showToast('✓ Link de convite do Time Studio gerado com sucesso!', 'success');
+    showToast(res?.email_sent ? `✓ Convite gerado e enviado para ${email}!` : '✓ Link de convite gerado! Use Copiar, E-mail ou WhatsApp.', res?.email_sent ? 'success' : 'info');
     await refreshTimeStudioAdmin();
   } catch(err) {
     showToast('Erro ao gerar convite: ' + err.message, 'error');
