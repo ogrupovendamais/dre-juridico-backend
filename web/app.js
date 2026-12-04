@@ -320,18 +320,20 @@ function filterEntries(){
   const totSaidas = matched.filter(e => e.tipo === 'despesa' || e.tipo === 'custo').reduce((s, e) => s + Number(e.valor || 0), 0);
   const saldo = totEntradas - totSaidas;
 
+  const curKind = $('#entries-kind')?.value || '';
+  document.querySelectorAll('.flow-chip').forEach(c => c.setAttribute('aria-pressed', String((c.dataset.flow || '') === curKind)));
   const ioBox = $('#mov-io-summary');
   if (ioBox) {
     ioBox.innerHTML = `
-      <div class="card" style="border:1px solid #bbf7d0;background:#f0fdf4;border-radius:10px;padding:12px 14px;">
+      <div class="card${curKind === 'receita' ? ' is-active' : ''}" data-flow-card="receita" role="button" tabindex="0" title="Clique para ver somente as Entradas" style="border:1px solid #bbf7d0;background:#f0fdf4;border-radius:10px;padding:12px 14px;color:#15803d;">
         <div style="font-size:11px;font-weight:700;color:#15803d;text-transform:uppercase;">🟢 Entradas (Filtradas)</div>
         <strong style="font-size:20px;color:#15803d;display:block;margin-top:4px;">${money(totEntradas)}</strong>
       </div>
-      <div class="card" style="border:1px solid #fecaca;background:#fef2f2;border-radius:10px;padding:12px 14px;">
+      <div class="card${curKind === 'saidas' ? ' is-active' : ''}" data-flow-card="saidas" role="button" tabindex="0" title="Clique para ver somente as Saídas" style="border:1px solid #fecaca;background:#fef2f2;border-radius:10px;padding:12px 14px;color:#b91c1c;">
         <div style="font-size:11px;font-weight:700;color:#b91c1c;text-transform:uppercase;">🔴 Saídas (Custos + Despesas)</div>
         <strong style="font-size:20px;color:#b91c1c;display:block;margin-top:4px;">${money(totSaidas)}</strong>
       </div>
-      <div class="card" style="border:1px solid #bae6fd;background:#f0f9ff;border-radius:10px;padding:12px 14px;">
+      <div class="card${curKind === '' ? ' is-active' : ''}" data-flow-card="" role="button" tabindex="0" title="Clique para ver todos os lançamentos" style="border:1px solid #bae6fd;background:#f0f9ff;border-radius:10px;padding:12px 14px;color:#0369a1;">
         <div style="font-size:11px;font-weight:700;color:#0369a1;text-transform:uppercase;">🔵 Saldo (Entradas − Saídas)</div>
         <strong style="font-size:20px;color:${saldo >= 0 ? '#0369a1' : '#b91c1c'};display:block;margin-top:4px;">${money(saldo)}</strong>
       </div>
@@ -514,7 +516,7 @@ function goto(view){
   $('#page-title').textContent=({
     painel:'Visão geral',
     lancamentos:'Novo Lançamento',
-    movimentacoes:'Movimentações Registradas',
+    movimentacoes:'Gestão de Lançamentos',
     dre:'Demonstração de resultado',
     diagnostico:'Diagnóstico Executivo',
     'saude-funil':'Saúde do Atendimento & Funil',
@@ -605,6 +607,10 @@ $('#r-lanc-entries')?.addEventListener('click',()=>{
   goto('movimentacoes');
   setTimeout(()=>{const k=$('#entries-kind');if(k){k.value='';filterEntries();}},40);
 });
+// Filtro rápido de fluxo (chips + cards clicáveis) sincronizado com o select Fluxo / Tipo
+function setEntriesFlow(flow){const k=$('#entries-kind');if(!k)return;k.value=flow||'';filterEntries();}
+document.addEventListener('click',ev=>{const chip=ev.target.closest('.flow-chip');if(chip){setEntriesFlow(chip.dataset.flow);return;}const card=ev.target.closest('#mov-io-summary [data-flow-card]');if(card)setEntriesFlow(card.dataset.flowCard);});
+document.addEventListener('keydown',ev=>{if(ev.key!=='Enter'&&ev.key!==' ')return;const card=ev.target.closest&&ev.target.closest('#mov-io-summary [data-flow-card]');if(card){ev.preventDefault();setEntriesFlow(card.dataset.flowCard);}});
 function exportEntriesJSON(){
   if(!canWrite())return;
   const blob=new Blob([JSON.stringify({version:'0.2',entries},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');
@@ -8511,20 +8517,7 @@ $('#btn-refresh-live-team')?.addEventListener('click', refreshLiveTeamTimers);
 // ATALHOS DE DESPESAS, GESTÃO DE DESPESAS E EXPORTAÇÃO EXCEL / PDF
 // ==========================================
 $('#r-lanc-entries')?.addEventListener('click', () => {
-  goto('movimentacoes');
   document.querySelectorAll('[data-ribbon-pane="lancamentos"] .ribbon-btn').forEach(b => b.classList.toggle('active', b.id === 'r-lanc-entries'));
-  setTimeout(() => {
-    const k = $('#entries-kind');
-    if (k && k.value === 'saidas') { k.value = ''; filterEntries(); }
-  }, 60);
-});
-$('#r-lanc-despesas')?.addEventListener('click', () => {
-  goto('movimentacoes');
-  document.querySelectorAll('[data-ribbon-pane="lancamentos"] .ribbon-btn').forEach(b => b.classList.toggle('active', b.id === 'r-lanc-despesas'));
-  setTimeout(() => {
-    const k = $('#entries-kind');
-    if (k) { k.value = 'saidas'; filterEntries(); }
-  }, 60);
 });
 
 function exportFilteredEntriesExcel() {
