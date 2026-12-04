@@ -500,6 +500,13 @@ function goto(view){
   if(view==='usuarios') view='acessos-equipe';
   if(view==='dre' && typeof refreshCompleteDRE==='function') {
     setTimeout(refreshCompleteDRE, 20);
+  } else if(view==='horas-custo' && typeof refreshProductivity==='function') {
+    setTimeout(refreshProductivity, 20);
+  } else if(view==='etapas-processuais' && typeof refreshStageIntelligence==='function') {
+    setTimeout(refreshStageIntelligence, 20);
+  } else if(view==='metas-orcamento') {
+    if(typeof refreshManagement==='function') setTimeout(refreshManagement, 20);
+    if(typeof refreshPlanning==='function') setTimeout(refreshPlanning, 20);
   }
   document.querySelectorAll('.view').forEach(e=>e.classList.toggle('active',e.id===view));
   document.querySelectorAll('[data-view]').forEach(e=>{

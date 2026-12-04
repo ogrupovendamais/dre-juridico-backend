@@ -451,8 +451,41 @@ if (strpos($ep_clean, 'planning/capacity') === 0 || strpos($ep_clean, 'planning/
     exit;
 }
 
-// 0.06 /api/management/targets e rotas gerenciais
-if (in_array($ep_clean, ['management/targets', 'commercial/stage-report', 'management/overview', 'productivity/logs']) 
+// 0.06 /api/management/targets e /api/management/contracts/{id}/specialty
+if ($ep_clean === 'management/targets' && $method === 'POST') {
+    $input = $get_request_json();
+    $m_key = trim((string)($input['month'] ?? date('Y-m')));
+    $rev_val = floatval(str_replace(',', '.', preg_replace('/[^\d.,-]/', '', (string)($input['revenue'] ?? 0))));
+    $rev_cents = max(0, intval(round($rev_val * 100)));
+    $targets_map = dre_kv_get('management_targets_map', []);
+    if (!is_array($targets_map)) $targets_map = [];
+    $targets_map[$m_key] = $rev_cents;
+    dre_kv_set('management_targets_map', $targets_map);
+    http_response_code(200);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode(['ok' => true, 'month' => $m_key, 'revenue_cents' => $rev_cents, 'message' => 'Meta financeira atualizada.'], JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
+if (preg_match('#^management/contracts/([^/]+)/specialty$#', $ep_clean, $m_sp) && $method === 'POST') {
+    $ct_id = rawurldecode($m_sp[1]);
+    $input = $get_request_json();
+    $spec = trim((string)($input['specialty'] ?? ''));
+    $specs_map = dre_kv_get('management_specialties_map', []);
+    if (!is_array($specs_map)) $specs_map = [];
+    if ($spec === '') {
+        unset($specs_map[$ct_id]);
+    } else {
+        $specs_map[$ct_id] = $spec;
+    }
+    dre_kv_set('management_specialties_map', $specs_map);
+    http_response_code(200);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode(['ok' => true, 'contract_id' => $ct_id, 'specialty' => $spec, 'message' => 'Especialidade vinculada ao contrato.'], JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
+if (in_array($ep_clean, ['commercial/stage-report', 'management/overview', 'productivity/logs']) 
     || strpos($ep_clean, 'management/') === 0 
     || strpos($ep_clean, 'commercial/') === 0) {
     if ($method === 'POST') {
@@ -2565,25 +2598,120 @@ if (strpos($ep_clean, 'productivity/professionals/') === 0 && $method === 'DELET
 
     // 6. Intercepta /api/productivity/stages (Inteligência por Etapa Processual)
     if ($ep_clean === 'productivity/stages') {
-        $sel_month = !empty($_GET['month']) ? trim($_GET['month']) : date('Y-m');
+        $sel_month = isset($_GET['month']) ? trim((string)$_GET['month']) : date('Y-m');
+        $all_contracts = dre_collection_get_all('contracts');
+        $all_customers = dre_collection_get_all('customers');
+        $all_pros = dre_collection_get_all('professionals');
+        $all_worklogs = dre_collection_get_all('worklogs');
+
+        $cust_by_id = [];
+        foreach ($all_customers as $cu) {
+            $cust_by_id[(string)($cu['id'] ?? '')] = $cu['name'] ?? ($cu['nome'] ?? 'Cliente');
+        }
+        $pro_by_id = [];
+        foreach ($all_pros as $pr) {
+            $pro_by_id[(string)($pr['id'] ?? $pr['professional_id'] ?? '')] = $pr;
+        }
+
+        $specs_map = dre_kv_get('management_specialties_map', []);
+        if (!is_array($specs_map)) $specs_map = [];
+
+        $tot_actual = 0.0;
+        $tot_approved = 0.0;
+        $tot_pending = 0.0;
+        $tot_cost_cents = 0;
+
+        $ct_hours = [];
+        $pro_hours = [];
+        $area_hours = [];
+
+        foreach ($all_worklogs as $wl) {
+            $wl_date = (string)($wl['date'] ?? $wl['work_date'] ?? '');
+            if ($sel_month !== '' && $wl_date !== '' && strpos($wl_date, $sel_month) !== 0) continue;
+            $hrs = max(0, intval($wl['minutes'] ?? 0)) / 60.0;
+            $st_wl = strtolower(trim((string)($wl['status'] ?? 'approved')));
+            $is_pend = ($st_wl === 'pending' || $st_wl === 'pendente');
+            $cid_wl = (string)($wl['contract_id'] ?? '');
+            $pid_wl = (string)($wl['professional_id'] ?? '');
+            $matched_pro = $pro_by_id[$pid_wl] ?? null;
+            $hourly_c = $matched_pro ? intval($matched_pro['hourly_cost_cents'] ?? 0) : intval($wl['hourly_cost_cents'] ?? 0);
+            $cost_c = intval(round($hrs * $hourly_c));
+
+            $tot_actual += $hrs;
+            if ($is_pend) $tot_pending += $hrs;
+            else { $tot_approved += $hrs; $tot_cost_cents += $cost_c; }
+
+            if ($cid_wl !== '') {
+                if (!isset($ct_hours[$cid_wl])) $ct_hours[$cid_wl] = ['actual' => 0.0, 'approved' => 0.0, 'pending' => 0.0, 'cost_cents' => 0];
+                $ct_hours[$cid_wl]['actual'] += $hrs;
+                if ($is_pend) $ct_hours[$cid_wl]['pending'] += $hrs;
+                else { $ct_hours[$cid_wl]['approved'] += $hrs; $ct_hours[$cid_wl]['cost_cents'] += $cost_c; }
+            }
+            if ($pid_wl !== '') {
+                if (!isset($pro_hours[$pid_wl])) $pro_hours[$pid_wl] = ['actual' => 0.0, 'approved' => 0.0, 'pending' => 0.0, 'cost_cents' => 0];
+                $pro_hours[$pid_wl]['actual'] += $hrs;
+                if ($is_pend) $pro_hours[$pid_wl]['pending'] += $hrs;
+                else { $pro_hours[$pid_wl]['approved'] += $hrs; $pro_hours[$pid_wl]['cost_cents'] += $cost_c; }
+            }
+        }
+
+        $contracts_out = [];
+        foreach ($all_contracts as $ct) {
+            $cid_c = (string)($ct['id'] ?? '');
+            $area_c = trim((string)($specs_map[$cid_c] ?? ($ct['area'] ?? ($ct['legal_area'] ?? 'Geral'))));
+            $h = $ct_hours[$cid_c] ?? ['actual' => 0.0, 'approved' => 0.0, 'pending' => 0.0, 'cost_cents' => 0];
+            $contracts_out[] = [
+                'contract_id' => $cid_c,
+                'id' => $cid_c,
+                'title' => $ct['label'] ?? ($ct['name'] ?? ('Contrato #' . $cid_c)),
+                'area' => $area_c,
+                'customer_name' => $cust_by_id[(string)($ct['customer_id'] ?? '')] ?? ($ct['customer_name'] ?? 'Cliente'),
+                'planned_hours' => 0.0,
+                'actual_hours' => round($h['actual'], 2),
+                'approved_hours' => round($h['approved'], 2),
+                'pending_hours' => round($h['pending'], 2),
+                'approved_cost' => round($h['cost_cents'] / 100.0, 2),
+                'stages' => []
+            ];
+            if (!isset($area_hours[$area_c])) $area_hours[$area_c] = ['area' => $area_c, 'planned_hours' => 0.0, 'actual_hours' => 0.0, 'approved_hours' => 0.0, 'cost_cents' => 0];
+            $area_hours[$area_c]['actual_hours'] += $h['actual'];
+            $area_hours[$area_c]['approved_hours'] += $h['approved'];
+            $area_hours[$area_c]['cost_cents'] += $h['cost_cents'];
+        }
+
+        $pros_out = [];
+        foreach ($all_pros as $pr) {
+            $pid_p = (string)($pr['id'] ?? $pr['professional_id'] ?? '');
+            $ph = $pro_hours[$pid_p] ?? ['actual' => 0.0, 'approved' => 0.0, 'pending' => 0.0, 'cost_cents' => 0];
+            $pros_out[] = [
+                'id' => $pid_p,
+                'name' => $pr['name'] ?? 'Advogado(a)',
+                'role' => $pr['role'] ?? 'Associado(a)',
+                'actual_hours' => round($ph['actual'], 2),
+                'approved_hours' => round($ph['approved'], 2),
+                'pending_hours' => round($ph['pending'], 2),
+                'approved_cost' => round($ph['cost_cents'] / 100.0, 2),
+            ];
+        }
+
         $out_stages = [
             'month' => $sel_month,
             'totals' => [
                 'planned_hours' => 0.0,
-                'actual_hours' => 0.0,
-                'approved_hours' => 0.0,
-                'pending_hours' => 0.0,
-                'saldo_hours' => 0.0,
-                'remaining_hours' => 0.0,
-                'desvio_percentual' => 0.0,
-                'cost_approved_cents' => 0,
-                'approved_cost' => 0.0,
-                'contracts_count' => 0,
+                'actual_hours' => round($tot_actual, 2),
+                'approved_hours' => round($tot_approved, 2),
+                'pending_hours' => round($tot_pending, 2),
+                'saldo_hours' => round(0.0 - $tot_actual, 2),
+                'remaining_hours' => round(0.0 - $tot_actual, 2),
+                'desvio_percentual' => null,
+                'cost_approved_cents' => $tot_cost_cents,
+                'approved_cost' => round($tot_cost_cents / 100.0, 2),
+                'contracts_count' => count($contracts_out),
                 'alerts_count' => 0
             ],
-            'contracts' => [],
-            'professionals' => [],
-            'areas' => [],
+            'contracts' => $contracts_out,
+            'professionals' => $pros_out,
+            'areas' => array_values($area_hours),
             'alerts' => []
         ];
         http_response_code(200);
@@ -2607,41 +2735,82 @@ if (strpos($ep_clean, 'productivity/professionals/') === 0 && $method === 'DELET
 
     // 8. Intercepta /api/management (Metas & Faturamento)
     if ($ep_clean === 'management') {
-        $sel_month = !empty($_GET['month']) ? trim($_GET['month']) : date('Y-m');
-        $t = isset($calc_entries_totals) ? $calc_entries_totals() : ['receita' => 0, 'custo' => 0, 'despesa' => 0, 'resultado' => 0];
-        $rec_c = intval(round($t['receita'] * 100));
-        $cus_c = intval(round($t['custo'] * 100));
-        $des_c = intval(round($t['despesa'] * 100));
-        $res_c = intval(round($t['resultado'] * 100));
+        $sel_month = !empty($_GET['month']) ? trim((string)$_GET['month']) : date('Y-m');
+        $prev_month = date('Y-m', strtotime($sel_month . '-01 -1 month'));
+
+        $all_entries = dre_collection_get_all('entries');
+        $cur = ['receita_centavos' => 0, 'custo_centavos' => 0, 'despesa_centavos' => 0, 'resultado_centavos' => 0];
+        $old = ['receita_centavos' => 0, 'custo_centavos' => 0, 'despesa_centavos' => 0, 'resultado_centavos' => 0];
+        $areas_map = [];
+        $sem_area_c = 0;
+
+        foreach ($all_entries as $e) {
+            $dt = (string)($e['data'] ?? '');
+            $val_c = intval(round(floatval($e['valor'] ?? 0) * 100));
+            $tp = (string)($e['tipo'] ?? '');
+            $ar = trim((string)($e['area'] ?? ''));
+
+            if ($ar === '' && $tp === 'receita') $sem_area_c += $val_c;
+
+            if ($sel_month === '' || strpos($dt, $sel_month) === 0) {
+                if ($tp === 'receita') $cur['receita_centavos'] += $val_c;
+                elseif ($tp === 'custo') $cur['custo_centavos'] += $val_c;
+                elseif ($tp === 'despesa') $cur['despesa_centavos'] += $val_c;
+
+                if ($ar !== '' && in_array($tp, ['receita', 'custo', 'despesa'], true)) {
+                    if (!isset($areas_map[$ar])) {
+                        $areas_map[$ar] = ['receita_centavos' => 0, 'custo_centavos' => 0, 'despesa_centavos' => 0, 'resultado_parcial_centavos' => 0];
+                    }
+                    if ($tp === 'receita') $areas_map[$ar]['receita_centavos'] += $val_c;
+                    elseif ($tp === 'custo') $areas_map[$ar]['custo_centavos'] += $val_c;
+                    elseif ($tp === 'despesa') $areas_map[$ar]['despesa_centavos'] += $val_c;
+                    $areas_map[$ar]['resultado_parcial_centavos'] = $areas_map[$ar]['receita_centavos'] - $areas_map[$ar]['custo_centavos'] - $areas_map[$ar]['despesa_centavos'];
+                }
+            } elseif ($prev_month !== '' && strpos($dt, $prev_month) === 0) {
+                if ($tp === 'receita') $old['receita_centavos'] += $val_c;
+                elseif ($tp === 'custo') $old['custo_centavos'] += $val_c;
+                elseif ($tp === 'despesa') $old['despesa_centavos'] += $val_c;
+            }
+        }
+        $cur['resultado_centavos'] = $cur['receita_centavos'] - $cur['custo_centavos'] - $cur['despesa_centavos'];
+        $old['resultado_centavos'] = $old['receita_centavos'] - $old['custo_centavos'] - $old['despesa_centavos'];
+
+        $var_pct = ($old['receita_centavos'] > 0)
+            ? round((($cur['receita_centavos'] - $old['receita_centavos']) / $old['receita_centavos']) * 100, 1)
+            : ($cur['receita_centavos'] > 0 ? 100.0 : 0.0);
+
+        $targets_map = dre_kv_get('management_targets_map', []);
+        $goal_c = (is_array($targets_map) && isset($targets_map[$sel_month])) ? intval($targets_map[$sel_month]) : null;
+        $ating_pct = ($goal_c !== null && $goal_c > 0) ? round(($cur['receita_centavos'] / $goal_c) * 100, 1) : 0.0;
+        $diff_c = ($goal_c !== null && $goal_c > 0) ? ($cur['receita_centavos'] - $goal_c) : null;
+
+        $specs_map = dre_kv_get('management_specialties_map', []);
+        if (!is_array($specs_map)) $specs_map = [];
+        $base_areas = ['Trabalhista', 'Cível', 'Previdenciário', 'Empresarial', 'Tributário', 'Família e Sucessões', 'Criminal', 'Administrativo', 'Ambiental', 'Consultivo Cível & Imobiliário', 'Trabalhista Patronal', 'Outros'];
+        foreach (dre_collection_get_all('custom_areas') as $ca) {
+            $nm_ca = trim((string)(is_array($ca) ? ($ca['name'] ?? '') : $ca));
+            if ($nm_ca !== '' && !in_array($nm_ca, $base_areas, true)) $base_areas[] = $nm_ca;
+        }
+
         $out_mgmt = [
             'mes_selecionado' => $sel_month,
-            'mes_anterior' => '',
+            'mes_anterior' => ($old['receita_centavos'] > 0 || $old['custo_centavos'] > 0 || $old['despesa_centavos'] > 0) ? $prev_month : '',
             'comparativo' => [
-                'atual' => [
-                    'receita_centavos' => $rec_c,
-                    'custo_centavos' => $cus_c,
-                    'despesa_centavos' => $des_c,
-                    'resultado_centavos' => $res_c
-                ],
-                'anterior' => [
-                    'receita_centavos' => 0,
-                    'custo_centavos' => 0,
-                    'despesa_centavos' => 0,
-                    'resultado_centavos' => 0
-                ],
-                'variacao_receita_pct' => 0
+                'atual' => $cur,
+                'anterior' => $old,
+                'variacao_receita_pct' => $var_pct
             ],
             'meta' => [
-                'receita_centavos' => 0,
-                'atingimento_pct' => 0,
-                'diferenca_centavos' => 0
+                'receita_centavos' => $goal_c,
+                'atingimento_pct' => $ating_pct,
+                'diferenca_centavos' => $diff_c
             ],
-            'areas_selecionadas' => [],
-            'meses' => [],
-            'especialidades' => [],
-            'classificacoes' => (object)[],
+            'areas_selecionadas' => !empty($areas_map) ? $areas_map : (object)[],
+            'meses' => [$sel_month],
+            'especialidades' => $base_areas,
+            'classificacoes' => !empty($specs_map) ? $specs_map : (object)[],
             'valores_segretados_total' => [
-                'sem_area_centavos' => 0,
+                'sem_area_centavos' => $sem_area_c,
                 'condicionais_centavos' => 0
             ]
         ];
