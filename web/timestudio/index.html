@@ -820,6 +820,8 @@
 
     <div class="status-group">
       <span class="pill pill-online" id="status-online">● Online</span>
+      <button type="button" id="btn-ts-install" class="pill" title="Instalar Time Studio como aplicativo no Desktop" style="background:rgba(235,181,44,0.16);border:1px solid rgba(235,181,44,0.5);color:#FDE047;font-size:11px;font-weight:800;display:inline-flex;align-items:center;gap:5px;cursor:pointer;"><span>📲</span><span>Instalar App</span></button>
+      <button type="button" id="btn-ts-pip" class="pill" title="Abrir Mini-Timer flutuante sempre visível" style="background:rgba(16,185,129,0.14);border:1px solid rgba(16,185,129,0.45);color:#6EE7B7;font-size:11px;font-weight:700;display:none;align-items:center;gap:5px;cursor:pointer;"><span>📌</span><span>Mini-Timer</span></button>
       <a href="../manual/" target="_blank" rel="noopener noreferrer" class="pill" title="Manual Operacional Interativo" style="text-decoration:none;background:rgba(56,189,248,0.12);border:1px solid rgba(56,189,248,0.35);color:#38BDF8;font-size:11px;font-weight:700;display:inline-flex;align-items:center;gap:5px;cursor:pointer;"><span>📖</span><span>Manual</span></a>
       <span class="pill pill-sync" id="status-sync" title="Clique para sincronizar fila de apontamentos">
         <span id="sync-icon">🔄</span>
@@ -1255,6 +1257,27 @@
     </div>
   </div>
 
-  <script src="app.js?v=20261204_v24"></script>
+  <!-- Modal Instruções de Instalação Desktop -->
+  <div id="ts-install-modal" class="reminder-modal-overlay" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="ts-install-title">
+    <div class="reminder-modal-box" style="max-width:440px;">
+      <div class="reminder-modal-header" style="margin-bottom:10px;">
+        <span class="reminder-modal-icon">📲</span>
+        <div>
+          <h3 id="ts-install-title" class="reminder-modal-title" style="font-size:16px;">Instalar Time Studio no Desktop</h3>
+          <div style="font-size:12px;color:#94A3B8;margin-top:2px;">Fixe na Barra de Tarefas e acompanhe o timer ao vivo</div>
+        </div>
+      </div>
+      <div style="font-size:12.5px;color:#CBD5E1;line-height:1.6;">
+        <p style="margin:0 0 8px;">1. No <strong>Google Chrome</strong> ou <strong>Microsoft Edge</strong>, clique no ícone de instalação <strong>(⊕ / 🖥️)</strong> no canto direito da barra de endereços.</p>
+        <p style="margin:0 0 8px;">2. Ou abra o menu <strong>(⋮) → Salvar e compartilhar / Aplicativos → Instalar Time Studio</strong>.</p>
+        <p style="margin:0;color:#FDE047;font-size:12px;">💡 Ao minimizar, o contador continua rodando no título da janela na barra de tarefas e no modo <strong>📌 Mini-Timer</strong> flutuante.</p>
+      </div>
+      <div style="display:flex;justify-content:flex-end;margin-top:14px;">
+        <button type="button" id="ts-install-close" class="btn btn-gold" style="padding:8px 18px;">Entendi</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js?v=20261204_v25"></script>
 </body>
 </html>

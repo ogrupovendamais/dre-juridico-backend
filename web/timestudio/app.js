@@ -7,6 +7,74 @@
   let contracts = [];
   let customActivities = [];
   let timerInterval = null;
+  let deferredInstallPrompt = null;
+  let pipWindow = null;
+
+  // --- Desktop PWA Install & Mini-Timer Flutuante (PiP) ---
+  const isStandalonePwa = () => (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+    const btn = $('#btn-ts-install');
+    if (btn && !isStandalonePwa()) btn.style.display = 'inline-flex';
+  });
+  window.addEventListener('appinstalled', () => {
+    deferredInstallPrompt = null;
+    const btn = $('#btn-ts-install');
+    if (btn) btn.style.display = 'none';
+  });
+  document.addEventListener('DOMContentLoaded', () => {
+    const instBtn = $('#btn-ts-install');
+    if (instBtn && isStandalonePwa()) instBtn.style.display = 'none';
+    instBtn?.addEventListener('click', async () => {
+      if (deferredInstallPrompt) {
+        deferredInstallPrompt.prompt();
+        try { await deferredInstallPrompt.userChoice; } catch {}
+        deferredInstallPrompt = null;
+      } else {
+        const m = $('#ts-install-modal');
+        if (m) m.style.display = 'flex';
+      }
+    });
+    $('#ts-install-close')?.addEventListener('click', () => {
+      const m = $('#ts-install-modal');
+      if (m) m.style.display = 'none';
+    });
+
+    const pipBtn = $('#btn-ts-pip');
+    if (pipBtn && 'documentPictureInPicture' in window) {
+      pipBtn.style.display = 'inline-flex';
+      pipBtn.addEventListener('click', async () => {
+        try {
+          if (pipWindow && !pipWindow.closed) { pipWindow.close(); pipWindow = null; return; }
+          pipWindow = await window.documentPictureInPicture.requestWindow({ width: 290, height: 155 });
+          const st = getTimerState();
+          const ct = (contracts || []).find(c => String(c.id) === String(st.contractId || ''));
+          pipWindow.document.body.style.cssText = 'margin:0;padding:12px 14px;background:#010E38;color:#fff;font-family:system-ui,-apple-system,sans-serif;display:flex;flex-direction:column;justify-content:space-between;height:100vh;box-sizing:border-box;';
+          pipWindow.document.body.innerHTML = `
+            <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;color:#94A3B8;">
+              <strong style="color:#EBB52C;letter-spacing:.4px;">TIME STUDIO · AO VIVO</strong>
+              <span style="max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(ct ? ct.label : 'Cronômetro')}</span>
+            </div>
+            <div id="pip-clock" style="font-size:32px;font-weight:900;font-family:monospace;text-align:center;color:#FDE047;letter-spacing:1px;">${formatTime(getElapsedMs(st))}</div>
+            <div style="display:flex;gap:8px;justify-content:center;">
+              <button id="pip-pause" style="flex:1;padding:6px 10px;border-radius:6px;border:1px solid rgba(255,255,255,0.2);background:rgba(255,255,255,0.1);color:#fff;font-weight:700;font-size:11.5px;cursor:pointer;">Pausar / Retomar</button>
+              <button id="pip-stop" style="flex:1;padding:6px 10px;border-radius:6px;border:none;background:#EF4444;color:#fff;font-weight:700;font-size:11.5px;cursor:pointer;">Finalizar</button>
+            </div>
+          `;
+          pipWindow.document.getElementById('pip-pause')?.addEventListener('click', () => {
+            const cur = getTimerState();
+            if (cur.state === 'running') $('#btn-timer-pause')?.click();
+            else if (cur.state === 'paused') $('#btn-timer-resume')?.click();
+            else $('#btn-timer-start')?.click();
+          });
+          pipWindow.document.getElementById('pip-stop')?.addEventListener('click', () => {
+            $('#btn-timer-stop')?.click();
+          });
+        } catch {}
+      });
+    }
+  });
   const API_BASE = '/api/timestudio';
 
   // Register PWA Service Worker
@@ -369,7 +437,18 @@
 
           const elapsedMins = Math.floor(elapsedMs / 60000);
           const isWarning = elapsedMins >= 60;
-          document.title = `${isWarning ? '⚠️ ' : '▶ '}${formatTime(elapsedMs)} • Time Studio`;
+          const hmsStr = formatTime(elapsedMs);
+          document.title = `${isWarning ? '⚠️ ' : '▶ '}${hmsStr} • Time Studio`;
+
+          // Atualiza badge numérico na barra de tarefas (Desktop PWA instalado)
+          if (typeof navigator.setAppBadge === 'function') {
+            navigator.setAppBadge(Math.max(1, elapsedMins)).catch(() => {});
+          }
+          // Atualiza Mini-Timer flutuante (Picture-in-Picture) se estiver aberto
+          if (pipWindow && !pipWindow.closed) {
+            const pipClock = pipWindow.document.getElementById('pip-clock');
+            if (pipClock) pipClock.textContent = hmsStr;
+          }
 
           // Checa lembrete periódico anti-esquecimento
           const interval = getReminderInterval();
@@ -381,7 +460,14 @@
         }
       }, 250);
     } else if (st.state !== 'running') {
-      document.title = 'Time Studio | DRE Jurídico';
+      document.title = st.state === 'paused' ? `❚❚ ${formatTime(getElapsedMs(st))} • Time Studio` : 'Time Studio | DRE Jurídico';
+      if (typeof navigator.clearAppBadge === 'function') {
+        navigator.clearAppBadge().catch(() => {});
+      }
+      if (pipWindow && !pipWindow.closed) {
+        const pipClock = pipWindow.document.getElementById('pip-clock');
+        if (pipClock) pipClock.textContent = formatTime(getElapsedMs(st));
+      }
       closeReminderModal();
       if (timerInterval) {
         clearInterval(timerInterval);
