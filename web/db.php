@@ -193,26 +193,8 @@ function dre_default_users_seed() {
     return [
         [
             'id' => 'usr-01',
-            'email' => 'danielle.braatz@hotmail.com',
-            'name' => 'Dra. Danielle Braatz',
-            'role' => 'admin',
-            'title' => 'Sócia Titular',
-            'office_name' => 'Almeida Braatz Advocacia',
-            'password' => 'Almeidabraatzadvocacia',
-        ],
-        [
-            'id' => 'usr-02',
-            'email' => 'admin@vendamaistech.com.br',
-            'name' => 'Suporte Técnico Venda+ Tech',
-            'role' => 'support',
-            'title' => 'Suporte Técnico (Não Sócio)',
-            'office_name' => 'Suporte Técnico Venda+ Tech',
-            'password' => 'admin12345678',
-        ],
-        [
-            'id' => 'usr-03',
             'email' => 'ogrupovendamais@gmail.com',
-            'name' => 'Desenvolvedor Venda+ Tech',
+            'name' => 'Administrador Venda+ Tech',
             'role' => 'admin',
             'title' => 'Administrador Técnico',
             'office_name' => 'Venda+ Tech Advocacia',
