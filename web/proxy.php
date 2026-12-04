@@ -442,12 +442,42 @@ if ($ep_clean === 'account/sessions/revoke-all' && $method === 'POST') {
 }
 
 // 0.05 /api/planning/capacity e /api/planning/overhead
-if (strpos($ep_clean, 'planning/capacity') === 0 || strpos($ep_clean, 'planning/overhead') === 0) {
+if ($ep_clean === 'planning/capacity' && $method === 'POST') {
     $input = $get_request_json();
-    dre_kv_set($ep_clean, $input);
+    $m_key = trim((string)($input['month'] ?? date('Y-m')));
+    $pid_cap = trim((string)($input['professional_id'] ?? ''));
+    $avail_min = max(0, intval($input['available_minutes'] ?? 9600));
+    $cap_map = dre_kv_get('planning_capacities_map', []);
+    if (!is_array($cap_map)) $cap_map = [];
+    if (!isset($cap_map[$m_key]) || !is_array($cap_map[$m_key])) $cap_map[$m_key] = [];
+    if ($pid_cap !== '') $cap_map[$m_key][$pid_cap] = $avail_min;
+    dre_kv_set('planning_capacities_map', $cap_map);
     http_response_code(200);
     header('Content-Type: application/json; charset=utf-8');
-    echo json_encode(['ok' => true, 'message' => 'Planejamento registrado com sucesso.'], JSON_UNESCAPED_UNICODE);
+    echo json_encode(['ok' => true, 'month' => $m_key, 'professional_id' => $pid_cap, 'available_minutes' => $avail_min, 'message' => 'Capacidade mensal registrada com sucesso.'], JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
+if ($ep_clean === 'planning/overhead' && $method === 'POST') {
+    $input = $get_request_json();
+    $m_key = trim((string)($input['month'] ?? date('Y-m')));
+    $amt_raw = str_replace(',', '.', preg_replace('/[^\d.,-]/', '', (string)($input['amount'] ?? 0)));
+    $amt_cents = max(0, intval(round(floatval($amt_raw) * 100)));
+    $pools_all = dre_collection_get_all('planning_overhead_pools');
+    $new_pool = [
+        'id' => 'pool-' . uniqid(),
+        'month' => $m_key,
+        'label' => trim((string)($input['label'] ?? 'Despesa Indireta')),
+        'amount_cents' => $amt_cents,
+        'basis' => trim((string)($input['basis'] ?? 'minutes_logged')),
+        'source_note' => trim((string)($input['source_note'] ?? '')),
+        'created_at' => date('c')
+    ];
+    array_unshift($pools_all, $new_pool);
+    dre_collection_save_all('planning_overhead_pools', $pools_all);
+    http_response_code(200);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode(['ok' => true, 'pool' => $new_pool, 'message' => 'Despesa indireta adicionada ao rateio.'], JSON_UNESCAPED_UNICODE);
     exit;
 }
 
@@ -2983,12 +3013,57 @@ if (strpos($ep_clean, 'productivity/professionals/') === 0 && $method === 'DELET
     if ($ep_clean === 'planning') {
         $sel_month = !empty($_GET['month']) ? trim($_GET['month']) : date('Y-m');
         $pros = dre_collection_get_all('professionals');
+        $all_worklogs = dre_collection_get_all('worklogs');
+        $cap_map = dre_kv_get('planning_capacities_map', []);
+        if (!is_array($cap_map)) $cap_map = [];
+        $month_caps = is_array($cap_map[$sel_month] ?? null) ? $cap_map[$sel_month] : [];
+
+        $logged_by_pro = [];
+        $logged_total = 0;
+        foreach ($all_worklogs as $wl) {
+            $wl_date = (string)($wl['date'] ?? $wl['work_date'] ?? '');
+            if ($sel_month !== '' && $wl_date !== '' && strpos($wl_date, $sel_month) !== 0) continue;
+            $mins = max(0, intval($wl['minutes'] ?? 0));
+            $logged_total += $mins;
+            $pid_w = (string)($wl['professional_id'] ?? '');
+            if ($pid_w !== '') {
+                $logged_by_pro[$pid_w] = ($logged_by_pro[$pid_w] ?? 0) + $mins;
+            }
+        }
+
+        $avail_total = 0;
+        $pros_out = [];
+        foreach ($pros as $pr) {
+            $pid_p = (string)($pr['id'] ?? $pr['professional_id'] ?? '');
+            $avail_m = isset($month_caps[$pid_p]) ? intval($month_caps[$pid_p]) : intval($pr['available_minutes'] ?? 9600);
+            $log_m = intval($logged_by_pro[$pid_p] ?? 0);
+            $avail_total += $avail_m;
+            $util_pct = $avail_m > 0 ? round(($log_m / $avail_m) * 100.0, 1) : 0.0;
+            $pr_item = $pr;
+            $pr_item['id'] = $pid_p;
+            $pr_item['available_minutes'] = $avail_m;
+            $pr_item['logged_minutes'] = $log_m;
+            $pr_item['utilization_pct'] = $util_pct;
+            $pr_item['over_capacity'] = ($avail_m > 0 && $log_m > $avail_m);
+            $pros_out[] = $pr_item;
+        }
+
+        $pools_all = dre_collection_get_all('planning_overhead_pools');
+        $pools_month = [];
+        foreach ($pools_all as $pl) {
+            if (($pl['month'] ?? '') === $sel_month) {
+                $amt_c = intval($pl['amount_cents'] ?? 0);
+                $pl['allocated_per_minute_cents'] = $logged_total > 0 ? round($amt_c / $logged_total, 2) : 0;
+                $pools_month[] = $pl;
+            }
+        }
+
         $out_plan = [
             'month' => $sel_month,
-            'logged_minutes_total' => 0,
-            'available_minutes_total' => count($pros) * 9600,
-            'professionals' => $pros,
-            'pools' => [],
+            'logged_minutes_total' => $logged_total,
+            'available_minutes_total' => $avail_total,
+            'professionals' => $pros_out,
+            'pools' => $pools_month,
             'warnings' => []
         ];
         http_response_code(200);
