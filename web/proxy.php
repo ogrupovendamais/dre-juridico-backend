@@ -780,8 +780,9 @@ if ($ep_clean === 'timestudio/invites' && $method === 'POST') {
     array_unshift($invites, $new_invite);
     dre_collection_save_all('timestudio_invites', $invites);
 
-    // Tenta disparo automático de e-mail via PHP mail() (Hostinger / SMTP local)
+    // Disparo de e-mail: usa SMTP autenticado (se configurado em db_config.php/env) ou PHP mail() com envelope -f
     $email_sent = false;
+    $email_method = 'none';
     if (filter_var($email, FILTER_VALIDATE_EMAIL)) {
         $office_name = trim((string)($current_sess['company_name'] ?? 'DRE Jurídico'));
         $subject = '=?UTF-8?B?' . base64_encode("Convite de Acesso ao Time Studio · {$office_name}") . '?=';
@@ -797,23 +798,89 @@ if ($ep_clean === 'timestudio/invites' && $method === 'POST') {
             . "<p style=\"font-size:12px;color:#64748b;\">Se o botão não abrir, copie e cole este link no navegador:<br>{$safe_url}</p>"
             . "<p style=\"font-size:12px;color:#64748b;\">Este link é de uso único e válido por 7 dias.</p>"
             . "</div></body></html>";
+
         $domain_host = preg_replace('/:\d+$/', '', $host);
-        $from_email = 'nao-responder@' . ($domain_host !== '127.0.0.1' && $domain_host !== 'localhost' ? $domain_host : 'grupovendamaistech.cloud');
-        $headers = implode("\r\n", [
-            'MIME-Version: 1.0',
-            'Content-Type: text/html; charset=UTF-8',
-            'From: DRE Juridico <' . $from_email . '>',
-            'Reply-To: ' . ($current_sess['email'] ?? $from_email),
-            'X-Mailer: PHP/' . phpversion()
-        ]);
-        // Evita travamento em Windows local sem servidor SMTP configurado
-        $is_local = in_array($domain_host, ['127.0.0.1', 'localhost'], true);
-        if (!$is_local && function_exists('mail')) {
-            $email_sent = @mail($email, $subject, $html_body, $headers);
+        $reply_to = trim((string)($current_sess['email'] ?? ''));
+        $cfg_file = __DIR__ . '/db_config.php';
+        $db_cfg = file_exists($cfg_file) ? (require $cfg_file) : [];
+        $smtp = is_array($db_cfg['smtp'] ?? null) ? $db_cfg['smtp'] : [];
+        $smtp_host = trim((string)($smtp['host'] ?? getenv('DRE_SMTP_HOST') ?: ''));
+        $smtp_port = (int)($smtp['port'] ?? getenv('DRE_SMTP_PORT') ?: 465);
+        $smtp_user = trim((string)($smtp['user'] ?? getenv('DRE_SMTP_USER') ?: ''));
+        $smtp_pass = (string)($smtp['pass'] ?? getenv('DRE_SMTP_PASS') ?: '');
+        $smtp_from = trim((string)($smtp['from'] ?? getenv('DRE_SMTP_FROM') ?: $smtp_user));
+        $smtp_from_name = trim((string)($smtp['from_name'] ?? 'DRE Jurídico'));
+
+        if ($smtp_host !== '' && $smtp_user !== '' && $smtp_pass !== '') {
+            $email_method = 'smtp';
+            $proto = ($smtp_port === 465) ? 'ssl://' : 'tcp://';
+            $sock = @stream_socket_client($proto . $smtp_host . ':' . $smtp_port, $errno, $errstr, 8);
+            if ($sock) {
+                stream_set_timeout($sock, 8);
+                $read_smtp = function() use ($sock) {
+                    $resp = '';
+                    while (($line = fgets($sock, 512)) !== false) {
+                        $resp .= $line;
+                        if (isset($line[3]) && $line[3] === ' ') break;
+                    }
+                    return $resp;
+                };
+                $cmd_smtp = function($cmd) use ($sock, $read_smtp) {
+                    fwrite($sock, $cmd . "\r\n");
+                    return $read_smtp();
+                };
+                $read_smtp();
+                $ehlo = $cmd_smtp('EHLO ' . ($domain_host ?: 'localhost'));
+                if ($smtp_port === 587 && stripos($ehlo, 'STARTTLS') !== false) {
+                    $cmd_smtp('STARTTLS');
+                    @stream_socket_enable_crypto($sock, true, STREAM_CRYPTO_METHOD_TLS_CLIENT);
+                    $cmd_smtp('EHLO ' . ($domain_host ?: 'localhost'));
+                }
+                $cmd_smtp('AUTH LOGIN');
+                $cmd_smtp(base64_encode($smtp_user));
+                $auth_res = $cmd_smtp(base64_encode($smtp_pass));
+                if (strpos($auth_res, '235') === 0) {
+                    $cmd_smtp('MAIL FROM:<' . $smtp_from . '>');
+                    $cmd_smtp('RCPT TO:<' . $email . '>');
+                    $data_res = $cmd_smtp('DATA');
+                    if (strpos($data_res, '354') === 0) {
+                        $msg_headers = implode("\r\n", [
+                            'MIME-Version: 1.0',
+                            'Content-Type: text/html; charset=UTF-8',
+                            'From: =?UTF-8?B?' . base64_encode($smtp_from_name) . '?= <' . $smtp_from . '>',
+                            'To: <' . $email . '>',
+                            ($reply_to !== '' ? 'Reply-To: ' . $reply_to : 'Reply-To: ' . $smtp_from),
+                            'Subject: ' . $subject,
+                        ]);
+                        $send_res = $cmd_smtp($msg_headers . "\r\n\r\n" . $html_body . "\r\n.");
+                        $email_sent = (strpos($send_res, '250') === 0);
+                    }
+                }
+                $cmd_smtp('QUIT');
+                fclose($sock);
+            }
+        } else {
+            $from_email = 'nao-responder@' . ($domain_host !== '127.0.0.1' && $domain_host !== 'localhost' ? $domain_host : 'grupovendamaistech.cloud');
+            $headers = implode("\r\n", [
+                'MIME-Version: 1.0',
+                'Content-Type: text/html; charset=UTF-8',
+                'From: DRE Juridico <' . $from_email . '>',
+                'Reply-To: ' . ($reply_to !== '' ? $reply_to : $from_email),
+                'X-Mailer: PHP/' . phpversion()
+            ]);
+            $is_local = in_array($domain_host, ['127.0.0.1', 'localhost'], true);
+            if (!$is_local && function_exists('mail')) {
+                $email_method = 'php_mail';
+                $email_sent = @mail($email, $subject, $html_body, $headers, '-f' . $from_email);
+                if (!$email_sent) {
+                    $email_sent = @mail($email, $subject, $html_body, $headers);
+                }
+            }
         }
     }
 
     $new_invite['email_sent'] = (bool)$email_sent;
+    $new_invite['email_method'] = $email_method;
     $new_invite['email_status'] = $email_sent ? 'sent' : 'manual_required';
 
     http_response_code(201);
