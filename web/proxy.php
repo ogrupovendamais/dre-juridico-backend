@@ -1517,15 +1517,9 @@ if ($ep_clean === 'productivity/worklogs' && $method === 'POST') {
 // 6. GET /api/productivity/worklogs
 if ($ep_clean === 'productivity/worklogs' && $method === 'GET') {
     $logs = dre_collection_get_all('worklogs');
-    $clean_logs = [];
-    foreach ($logs as $l) {
-        if (stripos($l['professional_name'] ?? '', 'Camila') === false && stripos($l['professional_name'] ?? '', 'Alex Franco') === false) {
-            $clean_logs[] = $l;
-        }
-    }
     http_response_code(200);
     header('Content-Type: application/json; charset=utf-8');
-    echo json_encode($clean_logs, JSON_UNESCAPED_UNICODE);
+    echo json_encode(array_values($logs), JSON_UNESCAPED_UNICODE);
     exit;
 }
 
@@ -1973,10 +1967,16 @@ if (strpos($ep_clean, 'areas/') === 0 && $method === 'DELETE') {
 }
 
 // 8. DELETE /api/productivity/worklogs/{id}
-if (strpos($ep_clean, 'productivity/worklogs') === 0 && $method === 'DELETE') {
+if (strpos($ep_clean, 'productivity/worklogs/') === 0 && $method === 'DELETE') {
+    $del_wl_id = trim(substr($ep_clean, strlen('productivity/worklogs/')));
+    $logs = dre_collection_get_all('worklogs');
+    $logs_after = array_values(array_filter($logs, function($w) use ($del_wl_id) {
+        return (string)($w['id'] ?? '') !== $del_wl_id;
+    }));
+    dre_collection_save_all('worklogs', $logs_after);
     http_response_code(200);
     header('Content-Type: application/json; charset=utf-8');
-    echo json_encode(['ok' => true, 'message' => 'Apontamento excluído.'], JSON_UNESCAPED_UNICODE);
+    echo json_encode(['ok' => true, 'deleted_id' => $del_wl_id, 'message' => 'Apontamento excluído com sucesso.'], JSON_UNESCAPED_UNICODE);
     exit;
 }
 
@@ -2124,19 +2124,41 @@ if (strpos($ep_clean, 'productivity/professionals/') === 0 && $method === 'DELET
         $stg_id = $parts[3] ?? '';
         $input = $get_request_json();
         $cur_contracts = $get_contracts();
+        $found_in_ct = false;
         foreach ($cur_contracts as &$c_item) {
-            if ($c_item['id'] === $c_id && isset($c_item['stages']) && is_array($c_item['stages'])) {
+            if ((string)($c_item['id'] ?? '') === (string)$c_id && isset($c_item['stages']) && is_array($c_item['stages'])) {
                 foreach ($c_item['stages'] as &$stg_item) {
-                    if ($stg_item['id'] === $stg_id) {
+                    if ((string)($stg_item['id'] ?? '') === (string)$stg_id) {
                         if (isset($input['planned_hours'])) $stg_item['planned_hours'] = floatval($input['planned_hours']);
                         if (isset($input['planned_cost'])) $stg_item['planned_cost'] = floatval($input['planned_cost']);
+                        if (isset($input['status'])) $stg_item['status'] = strtoupper(trim((string)$input['status']));
+                        if (isset($input['notes'])) $stg_item['notes'] = trim((string)$input['notes']);
+                        $found_in_ct = true;
                         break;
                     }
                 }
+                unset($stg_item);
                 break;
             }
         }
-        dre_collection_save_all('contracts', $cur_contracts);
+        unset($c_item);
+        if ($found_in_ct) dre_collection_save_all('contracts', $cur_contracts);
+
+        $custom_stages = dre_collection_get_all('contract_stages');
+        $found_in_cs = false;
+        foreach ($custom_stages as &$cs_item) {
+            if ((string)($cs_item['contract_id'] ?? '') === (string)$c_id && (string)($cs_item['id'] ?? '') === (string)$stg_id) {
+                if (isset($input['planned_hours'])) $cs_item['planned_hours'] = floatval($input['planned_hours']);
+                if (isset($input['planned_cost'])) $cs_item['planned_cost'] = floatval($input['planned_cost']);
+                if (isset($input['status'])) $cs_item['status'] = strtoupper(trim((string)$input['status']));
+                if (isset($input['notes'])) $cs_item['notes'] = trim((string)$input['notes']);
+                $found_in_cs = true;
+                break;
+            }
+        }
+        unset($cs_item);
+        if ($found_in_cs) dre_collection_save_all('contract_stages', $custom_stages);
+
         http_response_code(200);
         header('Content-Type: application/json; charset=utf-8');
         echo json_encode(['ok' => true, 'message' => 'Etapa atualizada com sucesso.'], JSON_UNESCAPED_UNICODE);
@@ -2904,11 +2926,30 @@ if (strpos($ep_clean, 'productivity/professionals/') === 0 && $method === 'DELET
                 'approved_cost' => round($h['cost_cents'] / 100.0, 2),
                 'stages' => $ct_st_list
             ];
-            if (!isset($area_hours[$area_c])) $area_hours[$area_c] = ['area' => $area_c, 'planned_hours' => 0.0, 'actual_hours' => 0.0, 'approved_hours' => 0.0, 'cost_cents' => 0];
-            $area_hours[$area_c]['planned_hours'] += $ct_planned;
-            $area_hours[$area_c]['actual_hours'] += $h['actual'];
-            $area_hours[$area_c]['approved_hours'] += $h['approved'];
+            if (!isset($area_hours[$area_c])) {
+                $area_hours[$area_c] = [
+                    'area' => $area_c,
+                    'contract_count' => 0,
+                    'planned_hours' => 0.0,
+                    'actual_hours' => 0.0,
+                    'total_hours' => 0.0,
+                    'approved_hours' => 0.0,
+                    'cost_cents' => 0,
+                    'cost_approved_cents' => 0,
+                    'total_cost' => 0.0,
+                    'avg_hours_per_contract' => 0.0
+                ];
+            }
+            $area_hours[$area_c]['contract_count'] += 1;
+            $area_hours[$area_c]['planned_hours'] = round($area_hours[$area_c]['planned_hours'] + $ct_planned, 2);
+            $area_hours[$area_c]['actual_hours'] = round($area_hours[$area_c]['actual_hours'] + $h['actual'], 2);
+            $area_hours[$area_c]['total_hours'] = $area_hours[$area_c]['actual_hours'];
+            $area_hours[$area_c]['approved_hours'] = round($area_hours[$area_c]['approved_hours'] + $h['approved'], 2);
             $area_hours[$area_c]['cost_cents'] += $h['cost_cents'];
+            $area_hours[$area_c]['cost_approved_cents'] = $area_hours[$area_c]['cost_cents'];
+            $area_hours[$area_c]['total_cost'] = round($area_hours[$area_c]['cost_cents'] / 100.0, 2);
+            $cnt_ar = $area_hours[$area_c]['contract_count'];
+            $area_hours[$area_c]['avg_hours_per_contract'] = $cnt_ar > 0 ? round($area_hours[$area_c]['total_hours'] / $cnt_ar, 2) : 0.0;
         }
 
         $pros_out = [];
@@ -2919,6 +2960,7 @@ if (strpos($ep_clean, 'productivity/professionals/') === 0 && $method === 'DELET
                 'id' => $pid_p,
                 'name' => $pr['name'] ?? 'Advogado(a)',
                 'role' => $pr['role'] ?? 'Associado(a)',
+                'hourly_cost_cents' => intval($pr['hourly_cost_cents'] ?? 0),
                 'actual_hours' => round($ph['actual'], 2),
                 'approved_hours' => round($ph['approved'], 2),
                 'pending_hours' => round($ph['pending'], 2),

@@ -336,7 +336,7 @@ function dre_kv_set($key, $value) {
     $f = DRE_STORAGE_DIR . '/settings.json';
     $all = file_exists($f) ? (json_decode(@file_get_contents($f), true) ?: []) : [];
     $all[$key] = $value;
-    @file_put_contents($f, json_encode($all, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
+    @file_put_contents($f, json_encode($all, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), LOCK_EX);
 }
 
 function dre_collection_get_all($collection) {
@@ -401,7 +401,7 @@ function dre_collection_save_all($collection, array $items) {
         return;
     }
     $f = DRE_STORAGE_DIR . '/col_' . preg_replace('/[^a-zA-Z0-9_-]/', '_', $collection) . '.json';
-    @file_put_contents($f, json_encode(array_values($items), JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
+    @file_put_contents($f, json_encode(array_values($items), JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), LOCK_EX);
 }
 
 function dre_user_find($email) {
