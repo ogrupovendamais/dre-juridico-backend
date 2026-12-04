@@ -599,7 +599,7 @@ function goto(view){
   if(['acessos-equipe','auditoria-logs'].includes(view)&&typeof refreshGovernance==='function')refreshGovernance();
   window.scrollTo(0,0);
 }
-document.addEventListener('click',async ev=>{const rTab=ev.target.closest('.ribbon-tab');if(rTab&&rTab.dataset.ribbonTab){goto(rTab.dataset.ribbonTab==='diagnostico'?'saude-funil':rTab.dataset.ribbonTab);return;}const nav=ev.target.closest('[data-view], [data-goto]');if(nav)goto(nav.dataset.view||nav.dataset.goto);const del=ev.target.closest('[data-delete]');if(del){ev.preventDefault();ev.stopPropagation();handleDeleteEntry(del.dataset.delete);return;}});
+document.addEventListener('click',async ev=>{const rTab=ev.target.closest('.ribbon-tab');if(rTab&&rTab.dataset.ribbonTab){goto(rTab.dataset.ribbonTab==='diagnostico'?'horas-custo':rTab.dataset.ribbonTab);return;}const nav=ev.target.closest('[data-view], [data-goto]');if(nav)goto(nav.dataset.view||nav.dataset.goto);const del=ev.target.closest('[data-delete]');if(del){ev.preventDefault();ev.stopPropagation();handleDeleteEntry(del.dataset.delete);return;}});
 $('#r-painel-cur-month')?.addEventListener('click',()=>$('#painel-month-current')?.click());
 $('#r-painel-all-months')?.addEventListener('click',()=>$('#painel-month-clear')?.click());
 $('#r-lanc-new')?.addEventListener('click',()=>{goto('lancamentos');setTimeout(()=>$('#f-data')?.focus(),80);});
