@@ -316,8 +316,8 @@
     }
   }
 
-  $('#status-sync')?.addEventListener('click', flushQueue);
-  $('#btn-sync-now')?.addEventListener('click', flushQueue);
+  $('#status-sync')?.addEventListener('click', () => { flushQueue(); refreshCatalogFromServer(); });
+  $('#btn-sync-now')?.addEventListener('click', () => { flushQueue(); refreshCatalogFromServer(); });
 
   // --- Timer Engine ---
   function getTimerState() {
@@ -1771,6 +1771,69 @@
 
     showScreen('screen-app');
     flushQueue();
+    startRealtimeCatalogSync();
+  }
+
+  let catalogSyncInterval = null;
+  let catalogSyncBusy = false;
+
+  async function refreshCatalogFromServer() {
+    if (catalogSyncBusy || !navigator.onLine) return;
+    const token = localStorage.getItem('timestudio_token');
+    if (!token) return;
+    catalogSyncBusy = true;
+    try {
+      const me = await api('/me');
+      const nextContracts = Array.isArray(me?.contracts) ? me.contracts : [];
+      const nextActs = Array.isArray(me?.activity_types) ? me.activity_types : customActivities;
+      const changedContracts = JSON.stringify(nextContracts) !== JSON.stringify(contracts);
+      const changedActs = JSON.stringify(nextActs) !== JSON.stringify(customActivities);
+
+      if (changedContracts || changedActs) {
+        const prevTimerCt = $('#timer-contract')?.value || '';
+        const prevTimerSt = $('#timer-stage')?.value || '';
+        const prevTimerAct = $('#timer-activity')?.value || '';
+        const prevManCt = $('#man-contract')?.value || '';
+        const prevManAct = $('#man-activity')?.value || '';
+
+        contracts = nextContracts;
+        customActivities = nextActs;
+        try {
+          localStorage.setItem('timestudio_contracts', JSON.stringify(contracts));
+          localStorage.setItem('timestudio_activities', JSON.stringify(customActivities));
+        } catch (e) {}
+
+        if (changedContracts) {
+          renderContractsSelects();
+          if ($('#timer-contract') && prevTimerCt) {
+            $('#timer-contract').value = prevTimerCt;
+            if (typeof populateStagesForContract === 'function') {
+              populateStagesForContract(prevTimerCt, $('#timer-stage'));
+              if (prevTimerSt && $('#timer-stage')) $('#timer-stage').value = prevTimerSt;
+            }
+          }
+          if ($('#man-contract') && prevManCt) $('#man-contract').value = prevManCt;
+        }
+        if (changedActs) {
+          renderActivitiesSelects();
+          if ($('#timer-activity') && prevTimerAct) $('#timer-activity').value = prevTimerAct;
+          if ($('#man-activity') && prevManAct) $('#man-activity').value = prevManAct;
+        }
+      }
+    } catch (e) {
+      // Silencioso em falhas temporárias de rede
+    } finally {
+      catalogSyncBusy = false;
+    }
+  }
+
+  function startRealtimeCatalogSync() {
+    if (catalogSyncInterval) clearInterval(catalogSyncInterval);
+    catalogSyncInterval = setInterval(refreshCatalogFromServer, 15000);
+    window.addEventListener('focus', refreshCatalogFromServer);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') refreshCatalogFromServer();
+    });
   }
 
   // Start bootstrap
