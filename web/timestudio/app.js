@@ -23,7 +23,7 @@
     const btn = $('#btn-ts-install');
     if (btn) btn.style.display = 'none';
   });
-  document.addEventListener('DOMContentLoaded', () => {
+  function initDesktopControls() {
     const instBtn = $('#btn-ts-install');
     if (instBtn && isStandalonePwa()) instBtn.style.display = 'none';
     instBtn?.addEventListener('click', async () => {
@@ -74,7 +74,12 @@
         } catch {}
       });
     }
-  });
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initDesktopControls);
+  } else {
+    initDesktopControls();
+  }
   const API_BASE = '/api/timestudio';
 
   // Register PWA Service Worker
