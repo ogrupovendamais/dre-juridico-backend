@@ -2706,6 +2706,7 @@ if (strpos($ep_clean, 'productivity/professionals/') === 0 && $method === 'DELET
         $tot_cost_cents = 0;
 
         $ct_hours = [];
+        $stage_hours = [];
         $pro_hours = [];
         $area_hours = [];
 
@@ -2716,6 +2717,8 @@ if (strpos($ep_clean, 'productivity/professionals/') === 0 && $method === 'DELET
             $st_wl = strtolower(trim((string)($wl['status'] ?? 'approved')));
             $is_pend = ($st_wl === 'pending' || $st_wl === 'pendente');
             $cid_wl = (string)($wl['contract_id'] ?? '');
+            $sid_wl = trim((string)($wl['stage_id'] ?? ''));
+            if ($sid_wl === '') $sid_wl = '__unassigned__';
             $pid_wl = (string)($wl['professional_id'] ?? '');
             $matched_pro = $pro_by_id[$pid_wl] ?? null;
             $hourly_c = $matched_pro ? intval($matched_pro['hourly_cost_cents'] ?? 0) : intval($wl['hourly_cost_cents'] ?? 0);
@@ -2730,6 +2733,12 @@ if (strpos($ep_clean, 'productivity/professionals/') === 0 && $method === 'DELET
                 $ct_hours[$cid_wl]['actual'] += $hrs;
                 if ($is_pend) $ct_hours[$cid_wl]['pending'] += $hrs;
                 else { $ct_hours[$cid_wl]['approved'] += $hrs; $ct_hours[$cid_wl]['cost_cents'] += $cost_c; }
+
+                if (!isset($stage_hours[$cid_wl])) $stage_hours[$cid_wl] = [];
+                if (!isset($stage_hours[$cid_wl][$sid_wl])) $stage_hours[$cid_wl][$sid_wl] = ['actual' => 0.0, 'approved' => 0.0, 'pending' => 0.0, 'cost_cents' => 0];
+                $stage_hours[$cid_wl][$sid_wl]['actual'] += $hrs;
+                if ($is_pend) $stage_hours[$cid_wl][$sid_wl]['pending'] += $hrs;
+                else { $stage_hours[$cid_wl][$sid_wl]['approved'] += $hrs; $stage_hours[$cid_wl][$sid_wl]['cost_cents'] += $cost_c; }
             }
             if ($pid_wl !== '') {
                 if (!isset($pro_hours[$pid_wl])) $pro_hours[$pid_wl] = ['actual' => 0.0, 'approved' => 0.0, 'pending' => 0.0, 'cost_cents' => 0];
@@ -2752,21 +2761,60 @@ if (strpos($ep_clean, 'productivity/professionals/') === 0 && $method === 'DELET
             $cid_c = (string)($ct['id'] ?? '');
             $area_c = trim((string)($specs_map[$cid_c] ?? ($ct['area'] ?? ($ct['legal_area'] ?? 'Geral'))));
             $h = $ct_hours[$cid_c] ?? ['actual' => 0.0, 'approved' => 0.0, 'pending' => 0.0, 'cost_cents' => 0];
+
+            // Mescla etapas embutidas no contrato ($ct['stages']) com etapas da coleção contract_stages
+            $merged_stages = [];
+            foreach ((is_array($ct['stages'] ?? null) ? $ct['stages'] : []) as $st_row) {
+                $sid_k = (string)($st_row['id'] ?? $st_row['stage_id'] ?? '');
+                if ($sid_k !== '') $merged_stages[$sid_k] = $st_row;
+            }
+            foreach (($stages_by_ct[$cid_c] ?? []) as $st_row) {
+                $sid_k = (string)($st_row['id'] ?? $st_row['stage_id'] ?? '');
+                if ($sid_k !== '') $merged_stages[$sid_k] = array_merge($merged_stages[$sid_k] ?? [], $st_row);
+            }
+            // Garante que apontamentos sem etapa ou de etapas legadas também apareçam na tabela
+            foreach (($stage_hours[$cid_c] ?? []) as $sid_wl => $sh_wl) {
+                if (!isset($merged_stages[$sid_wl]) && $sh_wl['actual'] > 0) {
+                    $merged_stages[$sid_wl] = [
+                        'id' => $sid_wl,
+                        'stage_name' => $sid_wl === '__unassigned__' ? 'Atendimento Geral (sem etapa definida)' : ('Etapa ' . $sid_wl),
+                        'stage_order' => count($merged_stages) + 1,
+                        'planned_hours' => 0.0,
+                        'status' => 'EM_ANDAMENTO'
+                    ];
+                }
+            }
+
             $ct_st_list = [];
             $ct_planned = 0.0;
-            foreach (($stages_by_ct[$cid_c] ?? []) as $st_row) {
+            $idx_ord = 1;
+            foreach ($merged_stages as $sid_k => $st_row) {
                 $pl_h = floatval($st_row['planned_hours'] ?? 0);
                 $ct_planned += $pl_h;
+                $sh = $stage_hours[$cid_c][$sid_k] ?? ['actual' => 0.0, 'approved' => 0.0, 'pending' => 0.0, 'cost_cents' => 0];
+                $act_h = round($sh['actual'], 2);
+                $app_h = round($sh['approved'], 2);
+                $pen_h = round($sh['pending'], 2);
+                $rem_h = round($pl_h - $act_h, 2);
+                $dev_pct = $pl_h > 0 ? round((($act_h - $pl_h) / $pl_h) * 100.0, 1) : null;
+                $st_status = strtoupper(trim((string)($st_row['status'] ?? ($act_h > 0 ? 'EM_ANDAMENTO' : 'PLANEJADA'))));
+                $ord_val = intval($st_row['order_index'] ?? $st_row['stage_order'] ?? $idx_ord);
+                $idx_ord++;
                 $ct_st_list[] = [
-                    'id' => $st_row['id'],
-                    'stage_id' => $st_row['id'],
+                    'id' => $sid_k,
+                    'stage_id' => $sid_k,
                     'stage_name' => $st_row['stage_name'] ?? ($st_row['name'] ?? 'Etapa'),
-                    'stage_order' => intval($st_row['stage_order'] ?? 1),
-                    'planned_hours' => $pl_h,
-                    'actual_hours' => 0.0,
-                    'approved_hours' => 0.0,
-                    'pending_hours' => 0.0,
-                    'approved_cost' => 0.0,
+                    'order_index' => $ord_val,
+                    'stage_order' => $ord_val,
+                    'status' => $st_status,
+                    'planned_hours' => round($pl_h, 2),
+                    'actual_hours' => $act_h,
+                    'approved_hours' => $app_h,
+                    'pending_hours' => $pen_h,
+                    'remaining_hours' => $rem_h,
+                    'desvio_percentual' => $dev_pct,
+                    'approved_cost' => round($sh['cost_cents'] / 100.0, 2),
+                    'notes' => (string)($st_row['notes'] ?? ''),
                 ];
             }
             $tot_planned += $ct_planned;
