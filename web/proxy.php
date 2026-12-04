@@ -613,12 +613,24 @@ if ($ep_clean === 'timestudio/heartbeat' && $method === 'POST') {
 
     $acc_ms = ($state === 'stopped') ? 0 : max(0, (int)round((float)($input['accumulated_ms'] ?? 0)));
 
+    $pro_role = trim((string)($input['role'] ?? ''));
+    if ($pro_role === '') {
+        $pros_all = dre_collection_get_all('professionals');
+        foreach ($pros_all as $pr) {
+            if (($pr['id'] ?? '') === $pro_id || (!empty($pro_email) && strtolower(trim((string)($pr['email'] ?? ''))) === $pro_email)) {
+                $pro_role = trim((string)($pr['role'] ?? ''));
+                break;
+            }
+        }
+    }
+
     $timers = dre_collection_get_all('active_timers');
     $record = [
         'id' => $pro_id,
         'professional_id' => $pro_id,
         'professional_name' => $pro_name,
         'professional_email' => $pro_email,
+        'role' => $pro_role !== '' ? $pro_role : 'Associado(a)',
         'state' => $state,
         'contract_id' => (string)($input['contract_id'] ?? ''),
         'contract_label' => trim((string)($input['contract_label'] ?? '')),
@@ -655,26 +667,40 @@ if ($ep_clean === 'timestudio/live' && $method === 'GET') {
     $timers = dre_collection_get_all('active_timers');
     $pros = dre_collection_get_all('professionals');
 
-    // Indexa timers por professional_id e nome
-    $by_id = [];
-    foreach ($timers as $t) {
-        $pid = (string)($t['professional_id'] ?? $t['id'] ?? '');
-        if ($pid !== '') $by_id[$pid] = $t;
+    // Indexa profissionais por id e e-mail para enriquecer cargo e evitar duplicidade
+    $pros_by_id = [];
+    $pros_by_email = [];
+    foreach ($pros as $p) {
+        $pid_p = (string)($p['id'] ?? $p['professional_id'] ?? '');
+        $em_p = strtolower(trim((string)($p['email'] ?? '')));
+        if ($pid_p !== '') $pros_by_id[$pid_p] = $p;
+        if ($em_p !== '') $pros_by_email[$em_p] = $p;
     }
 
-    // Garante que todos os profissionais cadastrados na equipe apareçam no radar
+    // Garante que todos os profissionais cadastrados na equipe apareçam no radar sem duplicar
     $merged = [];
     $seen_ids = [];
+    $seen_emails = [];
     foreach ($timers as $t) {
         $pid = (string)($t['professional_id'] ?? $t['id'] ?? '');
-        if ($pid === '' || isset($seen_ids[$pid])) continue;
-        $seen_ids[$pid] = true;
+        $em = strtolower(trim((string)($t['professional_email'] ?? '')));
+        if ($pid === '' && $em === '') continue;
+        if (($pid !== '' && isset($seen_ids[$pid])) || ($em !== '' && isset($seen_emails[$em]))) continue;
+        if ($pid !== '') $seen_ids[$pid] = true;
+        if ($em !== '') $seen_emails[$em] = true;
+        if (empty($t['role'])) {
+            $match = ($pid !== '' && isset($pros_by_id[$pid])) ? $pros_by_id[$pid] : (($em !== '' && isset($pros_by_email[$em])) ? $pros_by_email[$em] : null);
+            if ($match && !empty($match['role'])) $t['role'] = $match['role'];
+        }
         $merged[] = $t;
     }
     foreach ($pros as $p) {
         $pid = (string)($p['id'] ?? $p['professional_id'] ?? '');
-        if ($pid === '' || isset($seen_ids[$pid])) continue;
-        $seen_ids[$pid] = true;
+        $em = strtolower(trim((string)($p['email'] ?? '')));
+        if ($pid === '' && $em === '') continue;
+        if (($pid !== '' && isset($seen_ids[$pid])) || ($em !== '' && isset($seen_emails[$em]))) continue;
+        if ($pid !== '') $seen_ids[$pid] = true;
+        if ($em !== '') $seen_emails[$em] = true;
         $merged[] = [
             'id' => $pid,
             'professional_id' => $pid,

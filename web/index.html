@@ -6910,17 +6910,19 @@ html.dark-mode div[style*="background:#fefce8"],
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
             </span>
             <h3 class="prod-section-title" style="margin:0;font-size:16px;font-weight:800;">Equipe Ao Vivo · Timer em Tempo Real</h3>
-            <span id="live-team-badge" class="pill" style="font-size:11px;font-weight:700;background:#dcfce7;color:#15803d;display:inline-flex;align-items:center;gap:6px;">
-              <span class="dre-live-dot"></span> 0 em atividade agora
+            <span id="live-team-badge" class="pill" style="font-size:11px;font-weight:700;background:#f1f5f9;color:#64748b;display:inline-flex;align-items:center;gap:6px;">
+              <span style="width:8px;height:8px;border-radius:50%;background:#94a3b8;display:inline-block;"></span> 0 em atividade agora
             </span>
           </div>
           <p style="margin:4px 0 0 0;font-size:12.5px;color:#64748b;">
             Acompanhe em tempo real os associados externos com o cronômetro do Time Studio ativo ou em pausa.
           </p>
         </div>
-        <div style="display:flex;align-items:center;gap:8px;">
-          <button type="button" id="btn-refresh-live-team" class="btn secondary" style="padding:6px 12px;font-size:12px;min-height:32px;font-weight:700;">
-            🔄 Atualizar Agora
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <span id="live-team-last-sync" style="font-size:11.5px;color:#64748b;"></span>
+          <button type="button" id="btn-refresh-live-team" class="btn secondary" style="padding:6px 12px;font-size:12px;min-height:32px;font-weight:700;display:inline-flex;align-items:center;gap:6px;">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+            <span>Atualizar</span>
           </button>
         </div>
       </div>
@@ -8747,5 +8749,5 @@ html.dark-mode div[style*="background:#fefce8"],
     <button type="button" id="btn-ok-install-dialog" class="btn" style="padding:6px 16px;font-size:13px;">Entendi</button>
   </div>
 </dialog>
-<script src="app.js?v=20261204_v13"></script>
+<script src="app.js?v=20261204_v15"></script>
 </body></html>

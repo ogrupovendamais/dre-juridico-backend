@@ -8395,14 +8395,22 @@ function tickLiveTeamClocks() {
   });
 }
 
-async function refreshLiveTeamTimers() {
+async function refreshLiveTeamTimers(manual = false) {
   if (!user) return;
   const grid = $('#live-team-grid');
   const badge = $('#live-team-badge');
+  const syncEl = $('#live-team-last-sync');
+  const btn = $('#btn-refresh-live-team');
   if (!grid) return;
 
+  if (manual && btn) {
+    btn.disabled = true;
+    const lbl = btn.querySelector('span');
+    if (lbl) lbl.textContent = 'Atualizando...';
+  }
+
   try {
-    const res = await api('/timestudio/live');
+    const res = await originalApi22('/timestudio/live');
     const serverNow = Number(res?.server_now_ms || Date.now());
     _liveTeamServerOffsetMs = serverNow - Date.now();
     const timers = Array.isArray(res?.timers) ? res.timers : [];
@@ -8418,18 +8426,27 @@ async function refreshLiveTeamTimers() {
       } else if (pausedCount > 0) {
         badge.style.background = '#fef3c7';
         badge.style.color = '#92400e';
-        badge.innerHTML = `⏸️ ${pausedCount} em pausa`;
+        badge.innerHTML = `<span style="width:8px;height:8px;border-radius:50%;background:#d97706;display:inline-block;"></span> ${pausedCount} em pausa`;
       } else {
         badge.style.background = '#f1f5f9';
         badge.style.color = '#64748b';
-        badge.innerHTML = `⚪ 0 em atividade agora`;
+        badge.innerHTML = `<span style="width:8px;height:8px;border-radius:50%;background:#94a3b8;display:inline-block;"></span> 0 em atividade agora`;
       }
+    }
+
+    if (syncEl) {
+      const nowStr = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      syncEl.textContent = `Atualizado às ${nowStr}`;
     }
 
     if (timers.length === 0) {
       grid.innerHTML = `
-        <div style="padding:18px;text-align:center;color:#64748b;background:#f8fafc;border:1px dashed #cbd5e1;border-radius:10px;font-size:12.5px;">
-          Nenhum associado cadastrado ou com cronômetro iniciado ainda. Quando um advogado iniciar o timer no <strong>Time Studio PWA</strong>, ele aparecerá aqui ao vivo.
+        <div style="padding:18px 16px;text-align:center;color:#64748b;background:#f8fafc;border:1px dashed #cbd5e1;border-radius:10px;font-size:12.5px;display:flex;flex-direction:column;align-items:center;gap:10px;">
+          <span>Nenhum associado cadastrado ou com cronômetro iniciado ainda. Quando um advogado iniciar o timer no <strong>Time Studio PWA</strong>, ele aparecerá aqui ao vivo.</span>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;">
+            <button type="button" class="btn secondary" id="btn-live-add-prof" style="padding:5px 12px;font-size:12px;min-height:32px;font-weight:700;">+ Cadastrar Advogado</button>
+            <a href="/timestudio/" target="_blank" rel="noopener noreferrer" class="btn secondary" style="padding:5px 12px;font-size:12px;min-height:32px;font-weight:700;text-decoration:none;display:inline-flex;align-items:center;">Abrir Time Studio ↗</a>
+          </div>
         </div>
       `;
     } else {
@@ -8443,7 +8460,7 @@ async function refreshLiveTeamTimers() {
 
         let border = '#e2e8f0';
         let bg = '#fff';
-        let statusPill = '<span style="font-size:11px;font-weight:700;padding:3px 8px;border-radius:12px;background:#f1f5f9;color:#64748b;">⚪ Offline</span>';
+        let statusPill = '<span style="font-size:11px;font-weight:700;padding:3px 8px;border-radius:12px;background:#f1f5f9;color:#64748b;display:inline-flex;align-items:center;gap:5px;"><span style="width:7px;height:7px;border-radius:50%;background:#94a3b8;display:inline-block;"></span> Offline</span>';
         let clockColor = '#64748b';
 
         if (st === 'running' && !stale) {
@@ -8501,17 +8518,41 @@ async function refreshLiveTeamTimers() {
     }
     if (!_liveTeamPollInterval) {
       _liveTeamPollInterval = setInterval(() => {
-        if (!document.hidden && user && (user.role === 'admin' || user.role === 'support')) {
-          refreshLiveTeamTimers();
+        const horasView = document.getElementById('horas-custo');
+        const isHorasVisible = horasView && horasView.classList.contains('active');
+        if (!document.hidden && isHorasVisible && user && (user.role === 'admin' || user.role === 'support')) {
+          refreshLiveTeamTimers(false);
         }
       }, 12000);
     }
   } catch (err) {
     console.warn('Erro ao carregar Equipe Ao Vivo:', err);
+  } finally {
+    if (manual && btn) {
+      setTimeout(() => {
+        btn.disabled = false;
+        const lbl = btn.querySelector('span');
+        if (lbl) lbl.textContent = 'Atualizar';
+      }, 300);
+    }
   }
 }
 
-$('#btn-refresh-live-team')?.addEventListener('click', refreshLiveTeamTimers);
+document.addEventListener('click', ev => {
+  if (ev.target.closest('#btn-refresh-live-team')) {
+    refreshLiveTeamTimers(true);
+    return;
+  }
+  if (ev.target.closest('#btn-live-add-prof')) {
+    const addBtn = document.getElementById('btn-goto-add-pro');
+    if (addBtn) {
+      addBtn.click();
+    } else {
+      document.getElementById('prod-professionals-section')?.scrollIntoView({ behavior: 'smooth' });
+      setTimeout(() => document.getElementById('prod-name')?.focus(), 250);
+    }
+  }
+});
 
 // ==========================================
 // ATALHOS DE DESPESAS, GESTÃO DE DESPESAS E EXPORTAÇÃO EXCEL / PDF

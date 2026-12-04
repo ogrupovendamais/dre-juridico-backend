@@ -209,6 +209,7 @@
         professional_id: curUser?.id || '',
         professional_name: curUser?.name || 'Advogado(a)',
         professional_email: curUser?.email || '',
+        role: curUser?.role || '',
         state: st.state || 'stopped',
         contract_id: st.contractId || '',
         contract_label: ctObj ? (ctObj.label || ctObj.name || '') : '',
@@ -219,9 +220,13 @@
         accumulated_ms: Number(st.accumulatedMs || 0),
         client_now_ms: Date.now()
       };
-      if (useBeacon && navigator.sendBeacon) {
-        const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
-        navigator.sendBeacon(API_BASE + '/heartbeat', blob);
+      if (useBeacon) {
+        fetch(API_BASE + '/heartbeat', {
+          method: 'POST',
+          keepalive: true,
+          headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+          body: JSON.stringify(payload)
+        }).catch(() => {});
         return;
       }
       api('/heartbeat', { method: 'POST', body: JSON.stringify(payload) }).catch(() => {});
