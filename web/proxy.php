@@ -273,13 +273,19 @@ if ($ep_clean === 'governance/users') {
                 $r = 'support';
             }
             $office_name = trim((string)($current_sess['office'] ?? 'Venda+ Tech Advocacia'));
-            dre_user_upsert([
+            $saved_u = dre_user_upsert([
                 'email' => $em,
                 'name' => trim($input['name'] ?? explode('@', $em)[0]),
                 'role' => $r,
                 'password' => $pw,
                 'office_name' => $office_name,
             ]);
+            if (!$saved_u) {
+                http_response_code(500);
+                header('Content-Type: application/json; charset=utf-8');
+                echo json_encode(['detail' => 'Falha ao gravar usuário no banco de dados.'], JSON_UNESCAPED_UNICODE);
+                exit;
+            }
             dre_audit_add($actor_name, 'Cadastro de Usuário', $em);
 
             $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';

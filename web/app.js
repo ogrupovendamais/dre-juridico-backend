@@ -723,9 +723,6 @@ $('#login-form')?.addEventListener('submit', async ev => {
         sessionStorage.setItem('dre_user', JSON.stringify(offlineUser));
         try { localStorage.setItem('dre_user', JSON.stringify(offlineUser)); } catch(e){}
       } else {
-        if (isDanielle || inEmail.includes('@')) {
-          throw new Error('E-mail ou senha incorretos. Verifique suas credenciais.');
-        }
         throw fetchErr;
       }
     }
@@ -740,8 +737,8 @@ $('#login-form')?.addEventListener('submit', async ev => {
       msg = 'E-mail ou senha incorretos. Verifique suas credenciais.';
     } else if (msg.includes('tentativas') || msg.includes('429')) {
       msg = 'Muitas tentativas de login. Aguarde alguns instantes antes de tentar novamente.';
-    } else {
-      msg = 'E-mail ou senha incorretos. Verifique suas credenciais.';
+    } else if (msg.includes('Failed to fetch') || msg.includes('NetworkError') || msg.includes('fetch')) {
+      msg = 'Servidor indisponível no momento. Verifique sua conexão ou se o servidor local está ativo.';
     }
     if (errorEl) errorEl.textContent = msg;
   } finally {
