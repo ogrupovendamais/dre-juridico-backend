@@ -15,3 +15,5 @@ hostinger_public_html/db_config.php
 
 
 web/timestudio/downloads/*.exe
+
+web/timestudio/downloads/*.zip
