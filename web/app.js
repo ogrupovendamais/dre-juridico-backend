@@ -6467,62 +6467,12 @@ window.openManual = function(ev) {
 // ============================================================================
 
 function calculateMonthLastDayDate(monthStr) {
-  if (!monthStr || !monthStr.includes('-')) {
-    const now = new Date();
-    monthStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-  }
-  const [yyyy, mm] = monthStr.split('-').map(Number);
-  const lastDate = new Date(yyyy, mm, 0); // Dia 0 do próximo mês = último dia do mês atual
-  const lastDay = lastDate.getDate();
-  return `${yyyy}-${String(mm).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
+  return window.DRE_ClosingUtils.calculateMonthLastDayDate(monthStr);
 }
 
 function getClosingDateDetails(monthStr, customDateStr) {
-  if (!monthStr || !monthStr.includes('-')) {
-    const now = new Date();
-    monthStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-  }
-  const [yyyy, mm] = monthStr.split('-').map(Number);
-  const defaultLastDate = new Date(yyyy, mm, 0);
-  const defaultLastDay = defaultLastDate.getDate();
-
-  let closingYear = yyyy;
-  let closingMonth = mm;
-  let closingDay = defaultLastDay;
-
-  if (customDateStr && customDateStr.includes('-')) {
-    const parts = customDateStr.split('-').map(Number);
-    if (parts.length === 3 && !isNaN(parts[0]) && !isNaN(parts[1]) && !isNaN(parts[2])) {
-      closingYear = parts[0];
-      closingMonth = parts[1];
-      closingDay = parts[2];
-    }
-  }
-
-  const monthNames = [
-    'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
-    'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'
-  ];
-  const monthName = monthNames[mm - 1] || 'Competência';
-  const now = new Date();
-  const genDate = `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()} às ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-
-  const isCustomCutoff = (closingDay !== defaultLastDay || closingMonth !== mm || closingYear !== yyyy);
-
-  return {
-    monthStr,
-    year: yyyy,
-    month: mm,
-    monthName,
-    lastDay: closingDay,
-    defaultLastDay,
-    isCustomCutoff,
-    formattedClosingDate: `${String(closingDay).padStart(2, '0')}/${String(closingMonth).padStart(2, '0')}/${closingYear}`,
-    cutoffIso: `${closingYear}-${String(closingMonth).padStart(2, '0')}-${String(closingDay).padStart(2, '0')}`,
-    competenceLabel: `${monthName} de ${yyyy}`,
-    generationTimestamp: genDate,
-    officeName: (typeof user !== 'undefined' && user?.office) ? user.office : (localStorage.getItem('dre_current_office') || 'Escritório de Advocacia')
-  };
+  const office = (typeof user !== 'undefined' && user?.office) ? user.office : undefined;
+  return window.DRE_ClosingUtils.getClosingDateDetails(monthStr, customDateStr, office);
 }
 
 // Injeção dinâmica de garantia caso o modal não esteja presente no DOM
