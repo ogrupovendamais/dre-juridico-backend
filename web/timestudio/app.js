@@ -246,15 +246,13 @@
 
   // --- Offline Sync Queue Storage & Sync ---
   function getQueue() {
-    try {
-      return JSON.parse(localStorage.getItem('timestudio_queue') || '[]');
-    } catch {
-      return [];
-    }
+    if (window.TS_OfflineQueue) return window.TS_OfflineQueue.readQueue(localStorage);
+    try { return JSON.parse(localStorage.getItem('timestudio_queue') || '[]'); } catch { return []; }
   }
 
   function setQueue(q) {
-    localStorage.setItem('timestudio_queue', JSON.stringify(q));
+    if (window.TS_OfflineQueue) window.TS_OfflineQueue.writeQueue(localStorage, q);
+    else localStorage.setItem('timestudio_queue', JSON.stringify(q));
     updateQueueBadge();
   }
 
@@ -321,14 +319,10 @@
 
   // --- Timer Engine ---
   function getTimerState() {
+    if (window.TS_TimerCore) return window.TS_TimerCore.readTimerState(localStorage);
     try {
       return JSON.parse(localStorage.getItem('timestudio_timer') || 'null') || {
-        state: 'stopped',
-        contractId: '',
-        description: '',
-        startedAt: 0,
-        accumulatedMs: 0,
-        lastReminderMinute: 0
+        state: 'stopped', contractId: '', description: '', startedAt: 0, accumulatedMs: 0, lastReminderMinute: 0
       };
     } catch {
       return { state: 'stopped', contractId: '', description: '', startedAt: 0, accumulatedMs: 0, lastReminderMinute: 0 };
@@ -372,7 +366,8 @@
   }
 
   function saveTimerState(st) {
-    localStorage.setItem('timestudio_timer', JSON.stringify(st));
+    if (window.TS_TimerCore) window.TS_TimerCore.writeTimerState(localStorage, st);
+    else localStorage.setItem('timestudio_timer', JSON.stringify(st));
     renderTimerUI();
     sendTimerHeartbeat(st);
     if (st.state === 'running') {
@@ -401,6 +396,7 @@
   });
 
   function formatTime(ms) {
+    if (window.TS_TimerCore) return window.TS_TimerCore.formatTime(ms);
     const totalSecs = Math.floor(ms / 1000);
     const hrs = Math.floor(totalSecs / 3600);
     const mins = Math.floor((totalSecs % 3600) / 60);
@@ -410,6 +406,7 @@
   }
 
   function getElapsedMs(st) {
+    if (window.TS_TimerCore) return window.TS_TimerCore.getElapsedMs(st);
     if (st.state === 'running') {
       return (Date.now() - st.startedAt) + st.accumulatedMs;
     }
