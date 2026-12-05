@@ -1,0 +1,1163 @@
+[
+  {
+    "step": "health",
+    "request": "GET health",
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "ok": true,
+      "engine": "hostinger-native",
+      "db_driver": "json"
+    }
+  },
+  {
+    "step": "login com credenciais invalidas (401)",
+    "request": "POST login",
+    "status": 401,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "detail": "Credenciais inválidas"
+    }
+  },
+  {
+    "step": "login admin",
+    "request": "POST login",
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "token": "<VOLATILE>",
+      "expires_in": 28800
+    }
+  },
+  {
+    "step": "me autenticado",
+    "request": "GET me",
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "email": "ogrupovendamais@gmail.com",
+      "name": "Administrador Venda+ Tech",
+      "role": "admin",
+      "office": "Venda+ Tech Advocacia",
+      "office_name": "Venda+ Tech Advocacia"
+    }
+  },
+  {
+    "step": "timestudio login com e-mail arbitrario (comportamento atual)",
+    "request": "POST timestudio/auth/login",
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "token": "<VOLATILE>",
+      "is_admin_session": true,
+      "professional": {
+        "id": "pro-01",
+        "name": "Advogado Titular",
+        "email": "qualquer@exemplo.com",
+        "office_id": "banca-juridica",
+        "office_name": "Banca Jurídica & Associados"
+      }
+    }
+  },
+  {
+    "step": "cliente POST",
+    "request": "POST customers",
+    "status": 201,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "id": "cust#1",
+      "name": "Cliente Teste",
+      "email": "cliente@teste.com",
+      "phone": "11999990000",
+      "created_at": "<VOLATILE>"
+    }
+  },
+  {
+    "step": "clientes GET",
+    "request": "GET customers",
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": [
+      {
+        "id": "cust#1",
+        "name": "Cliente Teste",
+        "email": "cliente@teste.com",
+        "phone": "11999990000",
+        "created_at": "<VOLATILE>"
+      }
+    ]
+  },
+  {
+    "step": "contrato POST",
+    "request": "POST contracts",
+    "status": 201,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "id": "ct#1",
+      "label": "Contrato Teste",
+      "customer_id": "cust#1",
+      "customer_name": "Cliente Teste",
+      "origin": "atendimento",
+      "suborigin": "indicacao_cliente",
+      "signed_date": "2026-12-01",
+      "created_at": "<VOLATILE>",
+      "fee_type": "Fixo",
+      "contract_value": 5000,
+      "fee": 5000,
+      "stages": [
+        {
+          "id": "st#1",
+          "stage_name": "Petição Inicial & Tutela de Urgência",
+          "stage_order": 1,
+          "planned_hours": 10,
+          "planned_cost": 1500
+        },
+        {
+          "id": "st#2",
+          "stage_name": "Audiência Una / Instrução e Julgamento",
+          "stage_order": 2,
+          "planned_hours": 15,
+          "planned_cost": 2250
+        },
+        {
+          "id": "st#3",
+          "stage_name": "Razões Finais & Sentença",
+          "stage_order": 3,
+          "planned_hours": 8,
+          "planned_cost": 1200
+        },
+        {
+          "id": "st#4",
+          "stage_name": "Recurso Ordinário (TRT / TJ)",
+          "stage_order": 4,
+          "planned_hours": 18,
+          "planned_cost": 2700
+        }
+      ]
+    }
+  },
+  {
+    "step": "contratos GET",
+    "request": "GET contracts",
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": [
+      {
+        "id": "ct#1",
+        "label": "Contrato Teste",
+        "customer_id": "cust#1",
+        "customer_name": "Cliente Teste",
+        "origin": "atendimento",
+        "suborigin": "indicacao_cliente",
+        "signed_date": "2026-12-01",
+        "created_at": "<VOLATILE>",
+        "fee_type": "Fixo",
+        "contract_value": 5000,
+        "fee": 5000,
+        "stages": [
+          {
+            "id": "st#1",
+            "stage_name": "Petição Inicial & Tutela de Urgência",
+            "stage_order": 1,
+            "planned_hours": 10,
+            "planned_cost": 1500
+          },
+          {
+            "id": "st#2",
+            "stage_name": "Audiência Una / Instrução e Julgamento",
+            "stage_order": 2,
+            "planned_hours": 15,
+            "planned_cost": 2250
+          },
+          {
+            "id": "st#3",
+            "stage_name": "Razões Finais & Sentença",
+            "stage_order": 3,
+            "planned_hours": 8,
+            "planned_cost": 1200
+          },
+          {
+            "id": "st#4",
+            "stage_name": "Recurso Ordinário (TRT / TJ)",
+            "stage_order": 4,
+            "planned_hours": 18,
+            "planned_cost": 2700
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "step": "profissional POST",
+    "request": "POST productivity/professionals",
+    "status": 201,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "id": "pro#1",
+      "professional_id": "pro#1",
+      "name": "Adv Teste",
+      "role": "Advogado(a) Associado(a)",
+      "hourly_cost_cents": 12000,
+      "available_minutes": 9600
+    }
+  },
+  {
+    "step": "profissionais GET",
+    "request": "GET productivity/professionals",
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": [
+      {
+        "id": "pro#1",
+        "professional_id": "pro#1",
+        "name": "Adv Teste",
+        "role": "Advogado(a) Associado(a)",
+        "hourly_cost_cents": 12000,
+        "available_minutes": 9600
+      }
+    ]
+  },
+  {
+    "step": "worklog POST",
+    "request": "POST productivity/worklogs",
+    "status": 201,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "id": "wl#1",
+      "professional_id": "pro#1",
+      "professional_name": "Adv Teste",
+      "contract_id": "ct#1",
+      "contract_label": "Contrato #ct#1",
+      "date": "2026-12-04",
+      "minutes": 90,
+      "description": "Apontamento de teste",
+      "created_at": "<VOLATILE>"
+    }
+  },
+  {
+    "step": "worklogs GET",
+    "request": "GET productivity/worklogs",
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": [
+      {
+        "id": "wl#1",
+        "professional_id": "pro#1",
+        "professional_name": "Adv Teste",
+        "contract_id": "ct#1",
+        "contract_label": "Contrato #ct#1",
+        "date": "2026-12-04",
+        "minutes": 90,
+        "description": "Apontamento de teste",
+        "created_at": "<VOLATILE>"
+      }
+    ]
+  },
+  {
+    "step": "timestudio approvals GET (historico timesheet)",
+    "request": "GET timestudio/approvals",
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": [
+      {
+        "id": "wl#1",
+        "work_date": "2026-12-04",
+        "professional_id": "pro#1",
+        "professional_name": "Adv Teste",
+        "contract_id": "ct#1",
+        "contract_label": "Contrato #ct#1",
+        "stage_id": null,
+        "activity_type": "",
+        "description": "Apontamento de teste",
+        "minutes": 90,
+        "cost_cents": 18000,
+        "status": "approved",
+        "created_at": "<VOLATILE>"
+      }
+    ]
+  },
+  {
+    "step": "timestudio me GET",
+    "request": "GET timestudio/me",
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "is_admin": true,
+      "professional": {
+        "id": "em_7dd580893178980e9699dfe175261bb3",
+        "name": "Administrador Venda+ Tech",
+        "email": "ogrupovendamais@gmail.com",
+        "role": "Associado(a)",
+        "office_id": "banca-ativa",
+        "office_name": "Venda+ Tech Advocacia"
+      },
+      "contracts": [
+        {
+          "id": "ct#1",
+          "label": "Contrato Teste",
+          "customer_id": "cust#1",
+          "customer_name": "Cliente Teste",
+          "origin": "atendimento",
+          "suborigin": "indicacao_cliente",
+          "signed_date": "2026-12-01",
+          "created_at": "<VOLATILE>",
+          "fee_type": "Fixo",
+          "contract_value": 5000,
+          "fee": 5000,
+          "stages": [
+            {
+              "id": "st#1",
+              "stage_name": "Petição Inicial & Tutela de Urgência",
+              "stage_order": 1,
+              "planned_hours": 10,
+              "planned_cost": 1500
+            },
+            {
+              "id": "st#2",
+              "stage_name": "Audiência Una / Instrução e Julgamento",
+              "stage_order": 2,
+              "planned_hours": 15,
+              "planned_cost": 2250
+            },
+            {
+              "id": "st#3",
+              "stage_name": "Razões Finais & Sentença",
+              "stage_order": 3,
+              "planned_hours": 8,
+              "planned_cost": 1200
+            },
+            {
+              "id": "st#4",
+              "stage_name": "Recurso Ordinário (TRT / TJ)",
+              "stage_order": 4,
+              "planned_hours": 18,
+              "planned_cost": 2700
+            }
+          ]
+        }
+      ],
+      "activity_types": []
+    }
+  },
+  {
+    "step": "productivity (horas e custo) GET",
+    "request": "GET productivity?month=2026-12",
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "month": "2026-12",
+      "totals": {
+        "minutes": 90,
+        "cost_hours_cents": 18000
+      },
+      "contracts": [
+        {
+          "id": "ct#1",
+          "label": "Contrato Teste",
+          "customer_id": "cust#1",
+          "customer_name": "Cliente Teste",
+          "origin": "atendimento",
+          "suborigin": "indicacao_cliente",
+          "signed_date": "2026-12-01",
+          "created_at": "<VOLATILE>",
+          "fee_type": "Fixo",
+          "contract_value": 5000,
+          "fee": 5000,
+          "stages": [
+            {
+              "id": "st#1",
+              "stage_name": "Petição Inicial & Tutela de Urgência",
+              "stage_order": 1,
+              "planned_hours": 10,
+              "planned_cost": 1500
+            },
+            {
+              "id": "st#2",
+              "stage_name": "Audiência Una / Instrução e Julgamento",
+              "stage_order": 2,
+              "planned_hours": 15,
+              "planned_cost": 2250
+            },
+            {
+              "id": "st#3",
+              "stage_name": "Razões Finais & Sentença",
+              "stage_order": 3,
+              "planned_hours": 8,
+              "planned_cost": 1200
+            },
+            {
+              "id": "st#4",
+              "stage_name": "Recurso Ordinário (TRT / TJ)",
+              "stage_order": 4,
+              "planned_hours": 18,
+              "planned_cost": 2700
+            }
+          ],
+          "minutes": 90,
+          "cost_hours_cents": 18000,
+          "revenue_titles_cents": 0,
+          "candidate_margin_pct": null,
+          "possible_double_counting": false,
+          "professionals": [
+            {
+              "id": "pro#1",
+              "name": "Adv Teste (Advogado(a) Associado(a))",
+              "minutes": 90,
+              "cost_hours_cents": 18000
+            }
+          ]
+        }
+      ],
+      "professionals": [
+        {
+          "id": "pro#1",
+          "professional_id": "pro#1",
+          "name": "Adv Teste",
+          "role": "Advogado(a) Associado(a)",
+          "hourly_cost_cents": 12000,
+          "available_minutes": 9600,
+          "minutes": 90,
+          "cost_hours_cents": 18000,
+          "contracts": [
+            {
+              "id": "ct#1",
+              "label": "Contrato #ct#1",
+              "minutes": 90,
+              "cost_hours_cents": 18000
+            }
+          ]
+        }
+      ],
+      "warnings": []
+    }
+  },
+  {
+    "step": "stage intelligence GET",
+    "request": "GET productivity/stages?month=2026-12",
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "month": "2026-12",
+      "totals": {
+        "planned_hours": 51,
+        "actual_hours": 1.5,
+        "approved_hours": 1.5,
+        "pending_hours": 0,
+        "saldo_hours": 49.5,
+        "remaining_hours": 49.5,
+        "desvio_percentual": -97.1,
+        "cost_approved_cents": 18000,
+        "approved_cost": 180,
+        "contracts_count": 1,
+        "alerts_count": 0
+      },
+      "contracts": [
+        {
+          "contract_id": "ct#1",
+          "id": "ct#1",
+          "title": "Contrato Teste",
+          "area": "Geral",
+          "customer_name": "Cliente Teste",
+          "planned_hours": 51,
+          "actual_hours": 1.5,
+          "approved_hours": 1.5,
+          "pending_hours": 0,
+          "approved_cost": 180,
+          "stages": [
+            {
+              "id": "st#1",
+              "stage_id": "st#1",
+              "stage_name": "Petição Inicial & Tutela de Urgência",
+              "order_index": 1,
+              "stage_order": 1,
+              "status": "PLANEJADA",
+              "planned_hours": 10,
+              "actual_hours": 0,
+              "approved_hours": 0,
+              "pending_hours": 0,
+              "remaining_hours": 10,
+              "desvio_percentual": -100,
+              "approved_cost": 0,
+              "notes": ""
+            },
+            {
+              "id": "st#2",
+              "stage_id": "st#2",
+              "stage_name": "Audiência Una / Instrução e Julgamento",
+              "order_index": 2,
+              "stage_order": 2,
+              "status": "PLANEJADA",
+              "planned_hours": 15,
+              "actual_hours": 0,
+              "approved_hours": 0,
+              "pending_hours": 0,
+              "remaining_hours": 15,
+              "desvio_percentual": -100,
+              "approved_cost": 0,
+              "notes": ""
+            },
+            {
+              "id": "st#3",
+              "stage_id": "st#3",
+              "stage_name": "Razões Finais & Sentença",
+              "order_index": 3,
+              "stage_order": 3,
+              "status": "PLANEJADA",
+              "planned_hours": 8,
+              "actual_hours": 0,
+              "approved_hours": 0,
+              "pending_hours": 0,
+              "remaining_hours": 8,
+              "desvio_percentual": -100,
+              "approved_cost": 0,
+              "notes": ""
+            },
+            {
+              "id": "st#4",
+              "stage_id": "st#4",
+              "stage_name": "Recurso Ordinário (TRT / TJ)",
+              "order_index": 4,
+              "stage_order": 4,
+              "status": "PLANEJADA",
+              "planned_hours": 18,
+              "actual_hours": 0,
+              "approved_hours": 0,
+              "pending_hours": 0,
+              "remaining_hours": 18,
+              "desvio_percentual": -100,
+              "approved_cost": 0,
+              "notes": ""
+            },
+            {
+              "id": "__unassigned__",
+              "stage_id": "__unassigned__",
+              "stage_name": "Atendimento Geral (sem etapa definida)",
+              "order_index": 5,
+              "stage_order": 5,
+              "status": "EM_ANDAMENTO",
+              "planned_hours": 0,
+              "actual_hours": 1.5,
+              "approved_hours": 1.5,
+              "pending_hours": 0,
+              "remaining_hours": -1.5,
+              "desvio_percentual": null,
+              "approved_cost": 180,
+              "notes": ""
+            }
+          ]
+        }
+      ],
+      "professionals": [
+        {
+          "id": "pro#1",
+          "name": "Adv Teste",
+          "role": "Advogado(a) Associado(a)",
+          "hourly_cost_cents": 12000,
+          "actual_hours": 1.5,
+          "approved_hours": 1.5,
+          "pending_hours": 0,
+          "approved_cost": 180
+        }
+      ],
+      "areas": [
+        {
+          "area": "Geral",
+          "contract_count": 1,
+          "planned_hours": 51,
+          "actual_hours": 1.5,
+          "total_hours": 1.5,
+          "approved_hours": 1.5,
+          "cost_cents": 18000,
+          "cost_approved_cents": 18000,
+          "total_cost": 180,
+          "avg_hours_per_contract": 1.5
+        }
+      ],
+      "alerts": []
+    }
+  },
+  {
+    "step": "planning GET (antes de capacidade)",
+    "request": "GET planning?month=2026-12",
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "month": "2026-12",
+      "logged_minutes_total": 90,
+      "available_minutes_total": 9600,
+      "professionals": [
+        {
+          "id": "pro#1",
+          "professional_id": "pro#1",
+          "name": "Adv Teste",
+          "role": "Advogado(a) Associado(a)",
+          "hourly_cost_cents": 12000,
+          "available_minutes": 9600,
+          "logged_minutes": 90,
+          "utilization_pct": 0.9,
+          "over_capacity": false
+        }
+      ],
+      "pools": [],
+      "warnings": []
+    }
+  },
+  {
+    "step": "planning capacity POST",
+    "request": "POST planning/capacity",
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "ok": true,
+      "month": "2026-12",
+      "professional_id": "pro#1",
+      "available_minutes": 7200,
+      "message": "Capacidade mensal registrada com sucesso."
+    }
+  },
+  {
+    "step": "planning overhead POST",
+    "request": "POST planning/overhead",
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "ok": true,
+      "pool": {
+        "id": "pool#1",
+        "month": "2026-12",
+        "label": "Software juridico",
+        "amount_cents": 100000,
+        "basis": "minutes_logged",
+        "source_note": "teste",
+        "created_at": "<VOLATILE>"
+      },
+      "message": "Despesa indireta adicionada ao rateio."
+    }
+  },
+  {
+    "step": "planning GET (depois)",
+    "request": "GET planning?month=2026-12",
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "month": "2026-12",
+      "logged_minutes_total": 90,
+      "available_minutes_total": 7200,
+      "professionals": [
+        {
+          "id": "pro#1",
+          "professional_id": "pro#1",
+          "name": "Adv Teste",
+          "role": "Advogado(a) Associado(a)",
+          "hourly_cost_cents": 12000,
+          "available_minutes": 7200,
+          "logged_minutes": 90,
+          "utilization_pct": 1.3,
+          "over_capacity": false
+        }
+      ],
+      "pools": [
+        {
+          "id": "pool#1",
+          "month": "2026-12",
+          "label": "Software juridico",
+          "amount_cents": 100000,
+          "basis": "minutes_logged",
+          "source_note": "teste",
+          "created_at": "<VOLATILE>",
+          "allocated_per_minute_cents": 1111.11
+        }
+      ],
+      "warnings": []
+    }
+  },
+  {
+    "step": "meta de faturamento POST",
+    "request": "POST management/targets",
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "ok": true,
+      "month": "2026-12",
+      "revenue_cents": 1000000,
+      "message": "Meta financeira atualizada."
+    }
+  },
+  {
+    "step": "management GET (aba Metas)",
+    "request": "GET management?month=2026-12",
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "mes_selecionado": "2026-12",
+      "mes_anterior": "",
+      "comparativo": {
+        "atual": {
+          "receita_centavos": 0,
+          "custo_centavos": 0,
+          "despesa_centavos": 0,
+          "resultado_centavos": 0
+        },
+        "anterior": {
+          "receita_centavos": 0,
+          "custo_centavos": 0,
+          "despesa_centavos": 0,
+          "resultado_centavos": 0
+        },
+        "variacao_receita_pct": 0
+      },
+      "meta": {
+        "receita_centavos": 1000000,
+        "atingimento_pct": 0,
+        "diferenca_centavos": -1000000
+      },
+      "areas_selecionadas": {},
+      "meses": [
+        "2026-12"
+      ],
+      "especialidades": [
+        "Trabalhista",
+        "Cível",
+        "Previdenciário",
+        "Empresarial",
+        "Tributário",
+        "Família e Sucessões",
+        "Criminal",
+        "Administrativo",
+        "Ambiental",
+        "Consultivo Cível & Imobiliário",
+        "Trabalhista Patronal",
+        "Outros"
+      ],
+      "classificacoes": {},
+      "valores_segretados_total": {
+        "sem_area_centavos": 0,
+        "condicionais_centavos": 0
+      }
+    }
+  },
+  {
+    "step": "especialidade do contrato POST",
+    "request": "POST management/contracts/ct#1/specialty",
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "ok": true,
+      "contract_id": "ct#1",
+      "specialty": "Trabalhista",
+      "message": "Especialidade vinculada ao contrato."
+    }
+  },
+  {
+    "step": "management GET (apos classificar especialidade)",
+    "request": "GET management?month=2026-12",
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "mes_selecionado": "2026-12",
+      "mes_anterior": "",
+      "comparativo": {
+        "atual": {
+          "receita_centavos": 0,
+          "custo_centavos": 0,
+          "despesa_centavos": 0,
+          "resultado_centavos": 0
+        },
+        "anterior": {
+          "receita_centavos": 0,
+          "custo_centavos": 0,
+          "despesa_centavos": 0,
+          "resultado_centavos": 0
+        },
+        "variacao_receita_pct": 0
+      },
+      "meta": {
+        "receita_centavos": 1000000,
+        "atingimento_pct": 0,
+        "diferenca_centavos": -1000000
+      },
+      "areas_selecionadas": {},
+      "meses": [
+        "2026-12"
+      ],
+      "especialidades": [
+        "Trabalhista",
+        "Cível",
+        "Previdenciário",
+        "Empresarial",
+        "Tributário",
+        "Família e Sucessões",
+        "Criminal",
+        "Administrativo",
+        "Ambiental",
+        "Consultivo Cível & Imobiliário",
+        "Trabalhista Patronal",
+        "Outros"
+      ],
+      "classificacoes": {
+        "ct#1": "Trabalhista"
+      },
+      "valores_segretados_total": {
+        "sem_area_centavos": 0,
+        "condicionais_centavos": 0
+      }
+    }
+  },
+  {
+    "step": "management/overview GET (alias legado engolido pelo catch-all)",
+    "request": "GET management/overview?month=2026-12",
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "ok": true,
+      "message": "Meta financeira atualizada."
+    }
+  },
+  {
+    "step": "entry POST",
+    "request": "POST entries",
+    "status": 201,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "id": "ent#1",
+      "data": "2026-12-03",
+      "descricao": "Honorarios de teste",
+      "area": "Trabalhista",
+      "tipo": "receita",
+      "valor": 5000,
+      "nature_id": null,
+      "subcategory_id": null,
+      "contract_id": "ct#1",
+      "customer_name": ""
+    }
+  },
+  {
+    "step": "entries GET (apos criar)",
+    "request": "GET entries",
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": [
+      {
+        "id": "ent#1",
+        "data": "2026-12-03",
+        "descricao": "Honorarios de teste",
+        "area": "Trabalhista",
+        "tipo": "receita",
+        "valor": 5000,
+        "nature_id": null,
+        "subcategory_id": null,
+        "contract_id": "ct#1",
+        "customer_name": ""
+      }
+    ]
+  },
+  {
+    "step": "management GET (com lancamento de receita)",
+    "request": "GET management?month=2026-12",
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "mes_selecionado": "2026-12",
+      "mes_anterior": "",
+      "comparativo": {
+        "atual": {
+          "receita_centavos": 500000,
+          "custo_centavos": 0,
+          "despesa_centavos": 0,
+          "resultado_centavos": 500000
+        },
+        "anterior": {
+          "receita_centavos": 0,
+          "custo_centavos": 0,
+          "despesa_centavos": 0,
+          "resultado_centavos": 0
+        },
+        "variacao_receita_pct": 100
+      },
+      "meta": {
+        "receita_centavos": 1000000,
+        "atingimento_pct": 50,
+        "diferenca_centavos": -500000
+      },
+      "areas_selecionadas": {
+        "Trabalhista": {
+          "receita_centavos": 500000,
+          "custo_centavos": 0,
+          "despesa_centavos": 0,
+          "resultado_parcial_centavos": 500000
+        }
+      },
+      "meses": [
+        "2026-12"
+      ],
+      "especialidades": [
+        "Trabalhista",
+        "Cível",
+        "Previdenciário",
+        "Empresarial",
+        "Tributário",
+        "Família e Sucessões",
+        "Criminal",
+        "Administrativo",
+        "Ambiental",
+        "Consultivo Cível & Imobiliário",
+        "Trabalhista Patronal",
+        "Outros"
+      ],
+      "classificacoes": {
+        "ct#1": "Trabalhista"
+      },
+      "valores_segretados_total": {
+        "sem_area_centavos": 0,
+        "condicionais_centavos": 0
+      }
+    }
+  },
+  {
+    "step": "entry PUT",
+    "request": "PUT entries/ent#1",
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "ok": true,
+      "id": "ent#1",
+      "message": "Lançamento atualizado com sucesso."
+    }
+  },
+  {
+    "step": "entries GET (apos editar)",
+    "request": "GET entries",
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": [
+      {
+        "id": "ent#1",
+        "data": "2026-12-03",
+        "descricao": "Honorarios ajustados",
+        "area": "Trabalhista",
+        "tipo": "receita",
+        "valor": 5500,
+        "nature_id": null,
+        "subcategory_id": null,
+        "contract_id": "ct#1",
+        "customer_name": ""
+      }
+    ]
+  },
+  {
+    "step": "entry DELETE",
+    "request": "DELETE entries/ent#1",
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "ok": true,
+      "deleted_id": "ent#1",
+      "message": "Lançamento excluído com sucesso."
+    }
+  },
+  {
+    "step": "entries GET (apos excluir)",
+    "request": "GET entries",
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": []
+  },
+  {
+    "step": "etapa PUT (orcar etapa)",
+    "request": "PUT contracts/ct#1/stages/st#1",
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "ok": true,
+      "message": "Etapa atualizada com sucesso."
+    }
+  },
+  {
+    "step": "stage intelligence GET (apos orcar)",
+    "request": "GET productivity/stages?month=2026-12",
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "month": "2026-12",
+      "totals": {
+        "planned_hours": 61,
+        "actual_hours": 1.5,
+        "approved_hours": 1.5,
+        "pending_hours": 0,
+        "saldo_hours": 59.5,
+        "remaining_hours": 59.5,
+        "desvio_percentual": -97.5,
+        "cost_approved_cents": 18000,
+        "approved_cost": 180,
+        "contracts_count": 1,
+        "alerts_count": 0
+      },
+      "contracts": [
+        {
+          "contract_id": "ct#1",
+          "id": "ct#1",
+          "title": "Contrato Teste",
+          "area": "Trabalhista",
+          "customer_name": "Cliente Teste",
+          "planned_hours": 61,
+          "actual_hours": 1.5,
+          "approved_hours": 1.5,
+          "pending_hours": 0,
+          "approved_cost": 180,
+          "stages": [
+            {
+              "id": "st#1",
+              "stage_id": "st#1",
+              "stage_name": "Petição Inicial & Tutela de Urgência",
+              "order_index": 1,
+              "stage_order": 1,
+              "status": "CONCLUIDA",
+              "planned_hours": 20,
+              "actual_hours": 0,
+              "approved_hours": 0,
+              "pending_hours": 0,
+              "remaining_hours": 20,
+              "desvio_percentual": -100,
+              "approved_cost": 0,
+              "notes": ""
+            },
+            {
+              "id": "st#2",
+              "stage_id": "st#2",
+              "stage_name": "Audiência Una / Instrução e Julgamento",
+              "order_index": 2,
+              "stage_order": 2,
+              "status": "PLANEJADA",
+              "planned_hours": 15,
+              "actual_hours": 0,
+              "approved_hours": 0,
+              "pending_hours": 0,
+              "remaining_hours": 15,
+              "desvio_percentual": -100,
+              "approved_cost": 0,
+              "notes": ""
+            },
+            {
+              "id": "st#3",
+              "stage_id": "st#3",
+              "stage_name": "Razões Finais & Sentença",
+              "order_index": 3,
+              "stage_order": 3,
+              "status": "PLANEJADA",
+              "planned_hours": 8,
+              "actual_hours": 0,
+              "approved_hours": 0,
+              "pending_hours": 0,
+              "remaining_hours": 8,
+              "desvio_percentual": -100,
+              "approved_cost": 0,
+              "notes": ""
+            },
+            {
+              "id": "st#4",
+              "stage_id": "st#4",
+              "stage_name": "Recurso Ordinário (TRT / TJ)",
+              "order_index": 4,
+              "stage_order": 4,
+              "status": "PLANEJADA",
+              "planned_hours": 18,
+              "actual_hours": 0,
+              "approved_hours": 0,
+              "pending_hours": 0,
+              "remaining_hours": 18,
+              "desvio_percentual": -100,
+              "approved_cost": 0,
+              "notes": ""
+            },
+            {
+              "id": "__unassigned__",
+              "stage_id": "__unassigned__",
+              "stage_name": "Atendimento Geral (sem etapa definida)",
+              "order_index": 5,
+              "stage_order": 5,
+              "status": "EM_ANDAMENTO",
+              "planned_hours": 0,
+              "actual_hours": 1.5,
+              "approved_hours": 1.5,
+              "pending_hours": 0,
+              "remaining_hours": -1.5,
+              "desvio_percentual": null,
+              "approved_cost": 180,
+              "notes": ""
+            }
+          ]
+        }
+      ],
+      "professionals": [
+        {
+          "id": "pro#1",
+          "name": "Adv Teste",
+          "role": "Advogado(a) Associado(a)",
+          "hourly_cost_cents": 12000,
+          "actual_hours": 1.5,
+          "approved_hours": 1.5,
+          "pending_hours": 0,
+          "approved_cost": 180
+        }
+      ],
+      "areas": [
+        {
+          "area": "Trabalhista",
+          "contract_count": 1,
+          "planned_hours": 61,
+          "actual_hours": 1.5,
+          "total_hours": 1.5,
+          "approved_hours": 1.5,
+          "cost_cents": 18000,
+          "cost_approved_cents": 18000,
+          "total_cost": 180,
+          "avg_hours_per_contract": 1.5
+        }
+      ],
+      "alerts": []
+    }
+  },
+  {
+    "step": "worklog DELETE",
+    "request": "DELETE productivity/worklogs/wl#1",
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "ok": true,
+      "deleted_id": "wl#1",
+      "message": "Apontamento excluído com sucesso."
+    }
+  },
+  {
+    "step": "worklogs GET (apos excluir)",
+    "request": "GET productivity/worklogs",
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": []
+  },
+  {
+    "step": "approvals GET (apos excluir)",
+    "request": "GET timestudio/approvals",
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": []
+  },
+  {
+    "step": "logout",
+    "request": "POST logout",
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "ok": true
+    }
+  },
+  {
+    "step": "me apos logout (401)",
+    "request": "GET me",
+    "status": 401,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "detail": "Sessão expirada ou inválida."
+    }
+  }
+]
