@@ -6336,26 +6336,9 @@ function renderSelectedContractStages(contractId) {
       const sCost = s.approved_cost ?? (s.cost_approved_cents ? s.cost_approved_cents / 100 : 0);
       const sDev = s.desvio_percentual;
 
-      let devLabel = '<span class="stage-dev-badge stage-dev-muted">Sem orçamento</span>';
-      if (sDev !== null && sDev !== undefined) {
-        if (sDev > 20) {
-          devLabel = `<span class="stage-dev-badge stage-dev-alert">+${sDev.toFixed(1)}%</span>`;
-        } else if (sDev < -20) {
-          devLabel = `<span class="stage-dev-badge stage-dev-info">${sDev.toFixed(1)}%</span>`;
-        } else {
-          devLabel = `<span class="stage-dev-badge stage-dev-ok">${sDev.toFixed(1)}%</span>`;
-        }
-      }
-
-      const statusMap = {
-        'PLANEJADA': '<span class="stage-status-badge stage-status-planned"><span style="line-height:1;">📅</span><span>Planejada</span></span>',
-        'EM_ANDAMENTO': '<span class="stage-status-badge stage-status-progress"><span style="line-height:1;">⚡</span><span>Em Andamento</span></span>',
-        'CONCLUIDA': '<span class="stage-status-badge stage-status-done"><span style="line-height:1;">✓</span><span>Concluída</span></span>',
-        'NAO_APLICAVEL': '<span class="stage-status-badge stage-status-na"><span style="line-height:1;">⊘</span><span>Não Aplicável</span></span>'
-      };
-
-      const stagePct = sPlanned > 0 ? (sActual / sPlanned * 100) : 0;
-      const stageBarColor = stagePct > 100 ? '#ef4444' : (stagePct > 80 ? '#f59e0b' : '#10b981');
+      const devLabel = window.DRE_StagesUtils.buildStageDeviationBadge(sDev);
+      const statusMap = window.DRE_StagesUtils.STAGE_STATUS_BADGES;
+      const { pct: stagePct, barColor: stageBarColor } = window.DRE_StagesUtils.computeStageProgress(sPlanned, sActual);
 
       return `
         <tr class="stage-data-row" style="border-bottom:1px solid #f1f5f9;transition:background 0.15s;">
@@ -6488,21 +6471,7 @@ function renderTeamStages(professionals) {
 }
 
 function formatLegalAreaName(rawArea) {
-  if (!rawArea) return 'Área Geral';
-  const clean = String(rawArea).trim().toLowerCase();
-  const dict = {
-    'civel': 'Direito Cível',
-    'trabalhista': 'Direito Trabalhista',
-    'tributario': 'Direito Tributário',
-    'previdenciario': 'Direito Previdenciário',
-    'societario': 'Direito Societário',
-    'empresarial': 'Direito Empresarial',
-    'consumidor': 'Direito do Consumidor',
-    'familia': 'Família e Sucessões',
-    'geral': 'Área Geral'
-  };
-  if (dict[clean]) return dict[clean];
-  return clean.charAt(0).toUpperCase() + clean.slice(1);
+  return window.DRE_StagesUtils.formatLegalAreaName(rawArea);
 }
 
 function renderAreasStages(areas) {
