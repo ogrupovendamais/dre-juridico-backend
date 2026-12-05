@@ -13,7 +13,7 @@ function dre_dispatch_productivity_crud(array $ctx) {
         $name = trim($input['name'] ?? 'Novo Profissional');
         $cost = floatval($input['hourly_cost'] ?? 150.0);
         $role = trim($input['role'] ?? 'Advogado(a) Associado(a)');
-        $hourly_cents = intval($cost * 100);
+        $hourly_cents = intval(round($cost * 100));
 
         $pros = dre_collection_get_all('professionals');
         $new_id = 'pro-' . uniqid();
@@ -57,7 +57,7 @@ function dre_dispatch_productivity_crud(array $ctx) {
             'contract_id' => $contract_id,
             'contract_label' => 'Contrato #' . $contract_id,
             'date' => !empty($input['date']) ? $input['date'] : date('Y-m-d'),
-            'minutes' => !empty($input['minutes']) ? intval($input['minutes']) : 60,
+            'minutes' => isset($input['minutes']) ? max(0, intval($input['minutes'])) : 60,
             'description' => !empty($input['description']) ? trim($input['description']) : 'Apontamento técnico jurídico',
             'created_at' => date('Y-m-d H:i:s')
         ];
@@ -116,7 +116,7 @@ function dre_dispatch_productivity_crud(array $ctx) {
             if (($p['id'] ?? '') === $pro_id || ($p['professional_id'] ?? '') === $pro_id) {
                 if (isset($input['name']) && trim((string)$input['name']) !== '') $p['name'] = trim((string)$input['name']);
                 if (isset($input['role']) && trim((string)$input['role']) !== '') $p['role'] = trim((string)$input['role']);
-                if (isset($input['hourly_cost'])) $p['hourly_cost_cents'] = intval(floatval($input['hourly_cost']) * 100);
+                if (isset($input['hourly_cost'])) $p['hourly_cost_cents'] = intval(round(floatval($input['hourly_cost']) * 100));
                 if (isset($input['available_minutes'])) $p['available_minutes'] = intval($input['available_minutes']);
                 break;
             }

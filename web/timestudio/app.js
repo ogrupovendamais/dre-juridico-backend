@@ -287,29 +287,38 @@
     }
   }
 
+  let isFlushingQueue = false;
   async function flushQueue() {
     if (!navigator.onLine) {
       updateQueueBadge();
-      return;
+      return false;
     }
+    if (isFlushingQueue) return false;
     const queue = getQueue();
-    if (queue.length === 0) return;
+    if (queue.length === 0) return true;
 
+    isFlushingQueue = true;
     const icon = $('#sync-icon');
     if (icon) icon.style.display = 'inline-block';
 
     try {
+      const sentKeys = new Set(queue.map(item => item && item.idempotency_key).filter(Boolean));
       const res = await api('/entries/sync', {
         method: 'POST',
         body: JSON.stringify({ entries: queue })
       });
-      // Clear queue on success
-      setQueue([]);
+      // Remove apenas itens efetivamente enviados (preserva novos itens enfileirados durante o await)
+      const remaining = getQueue().filter(item => item && item.idempotency_key && !sentKeys.has(item.idempotency_key));
+      setQueue(remaining);
       console.log('Sincronização Time Studio concluída:', res);
       loadHistory();
+      return true;
     } catch (err) {
       console.warn('Falha temporária ao sincronizar fila:', err.message);
+      return false;
     } finally {
+      isFlushingQueue = false;
+      if (icon) icon.style.display = 'none';
       updateQueueBadge();
     }
   }
@@ -645,11 +654,14 @@
   window.playReminderChime = function(soundType) {
     const chosen = soundType || getSelectedSoundType();
 
-    // 1. ENGINE A: Web Audio API com contexto dinâmico no clique do usuário
+    // 1. ENGINE A: Web Audio API com contexto compartilhado
     try {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (AudioCtx) {
-        const ctx = new AudioCtx();
+        if (!window._tsSharedAudioCtx || window._tsSharedAudioCtx.state === 'closed') {
+          window._tsSharedAudioCtx = new AudioCtx();
+        }
+        const ctx = window._tsSharedAudioCtx;
         if (ctx.state === 'suspended') {
           ctx.resume().catch(() => {});
         }
@@ -721,7 +733,13 @@
     try {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (AudioCtx) {
-        const ctx = new AudioCtx();
+        if (!window._tsSharedAudioCtx || window._tsSharedAudioCtx.state === 'closed') {
+          window._tsSharedAudioCtx = new AudioCtx();
+        }
+        const ctx = window._tsSharedAudioCtx;
+        if (ctx.state === 'suspended') {
+          ctx.resume().catch(() => {});
+        }
         const now = ctx.currentTime;
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
@@ -942,7 +960,8 @@
       return;
     }
 
-    const today = new Date().toISOString().slice(0, 10);
+    const nowLocal = new Date();
+    const today = `${nowLocal.getFullYear()}-${String(nowLocal.getMonth() + 1).padStart(2, '0')}-${String(nowLocal.getDate()).padStart(2, '0')}`;
     const idempotencyKey = 'ts_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9);
 
     enqueueWorklog({
@@ -1034,6 +1053,10 @@
         }
         return diff;
       }
+      if ($('#manual-minutes')) {
+        $('#manual-minutes').value = '';
+      }
+      updateManualMinutesBadge(0);
     }
     return null;
   }
@@ -1138,13 +1161,17 @@
     }
 
     // Dispara sincronização em tempo real e atualiza histórico
-    await flushQueue();
+    const syncedNow = await flushQueue();
     try {
       await loadHistory();
     } catch (e) {}
 
     if (feedback) {
-      feedback.innerHTML = `<strong>✓ Sincronizado com Sucesso!</strong> Apontamento de ${minutes} min transmitido para a Central de Homologação do DRE Jurídico.`;
+      if (syncedNow) {
+        feedback.innerHTML = `<strong>✓ Sincronizado com Sucesso!</strong> Apontamento de ${minutes} min transmitido para a Central de Homologação do DRE Jurídico.`;
+      } else {
+        feedback.innerHTML = `<strong>✓ Salvo na Fila Offline!</strong> Apontamento de ${minutes} min será sincronizado automaticamente ao restabelecer conexão.`;
+      }
       setTimeout(() => { feedback.style.display = 'none'; }, 5000);
     }
   });
@@ -1503,7 +1530,7 @@
     } catch (ex) {
       if (err) {
         const rawMsg = ex.message || 'Falha na autenticação';
-        let detailHtml = `<strong>⚠️ Não foi possível entrar:</strong> ${escapeHtml(rawMsg)}`;
+        let detailHtml = `<strong>⚠️ Não foi possível entrar:</strong> ${esc(rawMsg)}`;
         
         if (rawMsg.includes('inválidas') || rawMsg.includes('inativa') || rawMsg.includes('não encontrada')) {
           detailHtml += `
@@ -1551,7 +1578,9 @@
     localStorage.removeItem('timestudio_token');
     user = null;
     contracts = [];
-    if (typeof stopTimer === 'function') stopTimer();
+    if (typeof timerInterval !== 'undefined' && timerInterval) { clearInterval(timerInterval); timerInterval = null; }
+    if (typeof heartbeatInterval !== 'undefined' && heartbeatInterval) { clearInterval(heartbeatInterval); heartbeatInterval = null; }
+    if (typeof catalogSyncInterval !== 'undefined' && catalogSyncInterval) { clearInterval(catalogSyncInterval); catalogSyncInterval = null; }
     $('#btn-logout').style.display = 'none';
     $('#hdr-office').textContent = 'DRE Jurídico';
     showScreen('screen-login');
@@ -1567,51 +1596,14 @@
       setReminderInterval(interval);
       requestNotificationPermission();
 
-      // Desbloqueia áudio e toca micro-feedback auditivo
-      getAudioContext();
       if (interval > 0) {
         playSubtleClickChime();
       }
     });
   });
 
-  // Botão de teste sonoro no cabeçalho do lembrete
-    // Cliques nos botões de escolha de toque sonoro (3 opções)
-  $$('.btn-sound-choice').forEach(btn => {
-    btn.addEventListener('click', (e) => {
-      e.preventDefault();
-      const soundType = btn.dataset.sound;
-      setSelectedSoundType(soundType, true);
-    });
-  });
-
-  // Botão de teste sonoro no cabeçalho do lembrete
-  $('#btn-test-reminder-sound')?.addEventListener('click', async (e) => {
-    e.preventDefault();
-    const chosen = getSelectedSoundType();
-    await playReminderChime(chosen);
-
-    // Destaque visual temporário no temporizador por 2.5s para demonstrar
-    const display = $('#timer-display');
-    if (display) {
-      display.classList.add('reminder-alert');
-      setTimeout(() => display.classList.remove('reminder-alert'), 2500);
-    }
-    const testBtn = $('#btn-test-reminder-sound');
-    if (testBtn) {
-      const orig = testBtn.innerHTML;
-      testBtn.innerHTML = '🔊 Tocando...';
-      testBtn.style.borderColor = 'var(--brand-gold)';
-      setTimeout(() => {
-        testBtn.innerHTML = orig;
-        testBtn.style.borderColor = '';
-      }, 2500);
-    }
-  });
-
   $('#btn-replay-reminder-sound')?.addEventListener('click', (e) => {
     e.preventDefault();
-    getAudioContext();
     playReminderChime();
   });
 
@@ -1726,9 +1718,14 @@
       console.warn('Tentando recuperar perfil de usuário em cache:', err);
       const cachedUser = localStorage.getItem('timestudio_user');
       if (cachedUser) {
-        user = JSON.parse(cachedUser);
-        contracts = JSON.parse(localStorage.getItem('timestudio_contracts') || '[]');
-        customActivities = JSON.parse(localStorage.getItem('timestudio_activities') || '[]');
+        try {
+          user = JSON.parse(cachedUser);
+          contracts = JSON.parse(localStorage.getItem('timestudio_contracts') || '[]');
+          customActivities = JSON.parse(localStorage.getItem('timestudio_activities') || '[]');
+        } catch (parseErr) {
+          logout();
+          return;
+        }
       } else {
         logout();
         return;
@@ -1790,8 +1787,9 @@
         const prevTimerCt = $('#timer-contract')?.value || '';
         const prevTimerSt = $('#timer-stage')?.value || '';
         const prevTimerAct = $('#timer-activity')?.value || '';
-        const prevManCt = $('#man-contract')?.value || '';
-        const prevManAct = $('#man-activity')?.value || '';
+        const prevManCt = $('#manual-contract')?.value || '';
+        const prevManSt = $('#manual-stage')?.value || '';
+        const prevManAct = $('#manual-activity')?.value || '';
 
         contracts = nextContracts;
         customActivities = nextActs;
@@ -1809,12 +1807,18 @@
               if (prevTimerSt && $('#timer-stage')) $('#timer-stage').value = prevTimerSt;
             }
           }
-          if ($('#man-contract') && prevManCt) $('#man-contract').value = prevManCt;
+          if ($('#manual-contract') && prevManCt) {
+            $('#manual-contract').value = prevManCt;
+            if (typeof populateStagesForContract === 'function') {
+              populateStagesForContract(prevManCt, $('#manual-stage'));
+              if (prevManSt && $('#manual-stage')) $('#manual-stage').value = prevManSt;
+            }
+          }
         }
         if (changedActs) {
           renderActivitiesSelects();
           if ($('#timer-activity') && prevTimerAct) $('#timer-activity').value = prevTimerAct;
-          if ($('#man-activity') && prevManAct) $('#man-activity').value = prevManAct;
+          if ($('#manual-activity') && prevManAct) $('#manual-activity').value = prevManAct;
         }
       }
     } catch (e) {
@@ -1824,13 +1828,17 @@
     }
   }
 
+  let catalogSyncListenersBound = false;
   function startRealtimeCatalogSync() {
     if (catalogSyncInterval) clearInterval(catalogSyncInterval);
     catalogSyncInterval = setInterval(refreshCatalogFromServer, 15000);
-    window.addEventListener('focus', refreshCatalogFromServer);
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') refreshCatalogFromServer();
-    });
+    if (!catalogSyncListenersBound) {
+      catalogSyncListenersBound = true;
+      window.addEventListener('focus', refreshCatalogFromServer);
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') refreshCatalogFromServer();
+      });
+    }
   }
 
   // Start bootstrap

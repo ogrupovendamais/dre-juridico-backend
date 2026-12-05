@@ -155,6 +155,7 @@ function dre_dispatch_ledger_and_catalog(array $ctx) {
             ];
             array_unshift($cur_entries, $new_entry);
             dre_collection_save_all('entries', $cur_entries);
+            dre_kv_set('base_purged', false);
             json_response($new_entry, 201);
         }
     }
@@ -181,8 +182,17 @@ function dre_dispatch_ledger_and_catalog(array $ctx) {
             }
             unset($item);
             if (!$found) {
-                $input['id'] = $update_id;
-                array_unshift($cur_entries, $input);
+                $new_item = [
+                    'id' => $update_id,
+                    'data' => !empty($input['data']) ? $input['data'] : date('Y-m-d'),
+                    'descricao' => !empty($input['descricao']) ? trim((string)$input['descricao']) : 'Lançamento',
+                    'area' => !empty($input['area']) ? $input['area'] : 'Geral',
+                    'tipo' => !empty($input['tipo']) ? $input['tipo'] : 'receita',
+                    'valor' => isset($input['valor']) ? floatval($input['valor']) : 0.0,
+                    'nature_id' => $input['nature_id'] ?? null,
+                    'subcategory_id' => $input['subcategory_id'] ?? null
+                ];
+                array_unshift($cur_entries, $new_item);
             }
             dre_collection_save_all('entries', $cur_entries);
             json_response(['ok' => true, 'id' => $update_id, 'message' => 'Lançamento atualizado com sucesso.']);
@@ -650,7 +660,8 @@ function dre_dispatch_crm_and_dre(array $ctx) {
         $filtered_entries = [];
         foreach ($all_entries as $e) {
             if (!empty($e['id']) && in_array((string)$e['id'], $del_list)) continue;
-            if (empty($sel_month) || strpos($e['data'], $sel_month) === 0) {
+            $e_date = (string)($e['data'] ?? '');
+            if (empty($sel_month) || ($e_date !== '' && strpos($e_date, $sel_month) === 0)) {
                 $filtered_entries[] = $e;
             }
         }
@@ -659,9 +670,9 @@ function dre_dispatch_crm_and_dre(array $ctx) {
         $patrimonial_total = 0; $patrimoniais_itens = [];
 
         foreach ($filtered_entries as $e) {
-            $val = floatval($e['valor']);
-            $tipo = strtolower($e['tipo']);
-            $desc = strtolower($e['descricao']);
+            $val = floatval($e['valor'] ?? 0);
+            $tipo = strtolower((string)($e['tipo'] ?? ''));
+            $desc = strtolower((string)($e['descricao'] ?? ''));
             if ($tipo === 'receita') $rec_bruta += $val;
             elseif ($tipo === 'deducao') $deducoes += $val;
             elseif ($tipo === 'custo') $custos += $val;
@@ -762,29 +773,34 @@ function dre_dispatch_crm_and_dre(array $ctx) {
 
         foreach ($all_entries as $e) {
             if (!empty($e['id']) && in_array((string)$e['id'], $del_list)) continue;
-            if (!empty($sel_month) && strpos($e['data'], $sel_month) !== 0) continue;
-            $tipo = strtolower($e['tipo'] ?? '');
-            $desc = strtolower($e['descricao'] ?? '');
+            $e_date = (string)($e['data'] ?? '');
+            if (!empty($sel_month) && ($e_date === '' || strpos($e_date, $sel_month) !== 0)) continue;
+            $tipo = strtolower((string)($e['tipo'] ?? ''));
+            $desc = strtolower((string)($e['descricao'] ?? ''));
+
+            $is_pessoal = (strpos($desc, 'folha') !== false || strpos($desc, 'pessoal') !== false || strpos($desc, 'equipe') !== false);
+            $is_tec = (strpos($desc, 'software') !== false || strpos($desc, 'sistema') !== false || strpos($desc, 'tecnologia') !== false);
+            $is_comercial = (strpos($desc, 'marketing') !== false || strpos($desc, 'mkt') !== false || strpos($desc, 'comercial') !== false || strpos($desc, 'ads') !== false);
 
             $match = false;
             if (in_array('G01', $grps) && $tipo === 'receita') $match = true;
             if (in_array('G02', $grps) && $tipo === 'deducao') $match = true;
             if (in_array('G01,G02', $grps) && ($tipo === 'receita' || $tipo === 'deducao')) $match = true;
             if (in_array('G03', $grps) && $tipo === 'custo') $match = true;
-            if (in_array('G04', $grps) && $tipo === 'despesa' && (strpos($desc, 'folha') !== false || strpos($desc, 'pessoal') !== false || strpos($desc, 'equipe') !== false)) $match = true;
-            if (in_array('G05', $grps) && $tipo === 'despesa' && (strpos($desc, 'aluguel') !== false || strpos($desc, 'admin') !== false)) $match = true;
-            if (in_array('G06', $grps) && $tipo === 'despesa' && (strpos($desc, 'mkt') !== false || strpos($desc, 'comercial') !== false || strpos($desc, 'ads') !== false)) $match = true;
-            if (in_array('G07', $grps) && $tipo === 'despesa' && (strpos($desc, 'software') !== false || strpos($desc, 'sistema') !== false || strpos($desc, 'tecnologia') !== false)) $match = true;
+            if (in_array('G04', $grps) && $tipo === 'despesa' && $is_pessoal) $match = true;
+            if (in_array('G05', $grps) && $tipo === 'despesa' && !$is_pessoal && !$is_tec && !$is_comercial) $match = true;
+            if (in_array('G06', $grps) && $tipo === 'despesa' && !$is_pessoal && !$is_tec && $is_comercial) $match = true;
+            if (in_array('G07', $grps) && $tipo === 'despesa' && !$is_pessoal && $is_tec) $match = true;
             if (in_array('G08', $grps) && $tipo === 'despesa') $match = true;
             if ((in_array('G11', $grps) || in_array('PATRIMONIAL', $grps)) && $tipo === 'patrimonial') $match = true;
 
             if ($match) {
                 $items_out[] = [
-                    'id' => $e['id'],
-                    'date' => $e['data'],
-                    'description' => $e['descricao'],
-                    'amount' => floatval($e['valor']),
-                    'operation_type' => strtoupper($e['tipo']),
+                    'id' => $e['id'] ?? '',
+                    'date' => $e_date,
+                    'description' => (string)($e['descricao'] ?? ''),
+                    'amount' => floatval($e['valor'] ?? 0),
+                    'operation_type' => strtoupper($tipo),
                     'nature_name' => !empty($e['nature_id']) ? $e['nature_id'] : 'Geral',
                     'nature_code' => $target_group,
                     'area' => !empty($e['area']) ? $e['area'] : 'Jurídico',

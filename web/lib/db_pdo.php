@@ -249,12 +249,15 @@ function dre_collection_save_all_pdo(PDO $pdo, $collection, array $items) {
         }
 
         $idx = 0;
+        $seen_ids = [];
         foreach ($items as $item) {
             if (is_array($item)) {
                 $id = (string)($item['id'] ?? $item['professional_id'] ?? ('rec-' . $idx . '-' . uniqid()));
             } else {
                 $id = 'val-' . $idx . '-' . md5((string)$item);
             }
+            if (isset($seen_ids[$id])) continue;
+            $seen_ids[$id] = true;
             $json = json_encode($item, JSON_UNESCAPED_UNICODE);
             if ($driver === 'mysql') {
                 $ins->execute([$collection, $id, $idx, $json]);

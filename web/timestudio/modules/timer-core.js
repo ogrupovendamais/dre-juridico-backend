@@ -35,7 +35,8 @@
   }
 
   function formatTime(ms) {
-    const totalSecs = Math.floor(ms / 1000);
+    const safeMs = Math.max(0, Number(ms) || 0);
+    const totalSecs = Math.floor(safeMs / 1000);
     const hrs = Math.floor(totalSecs / 3600);
     const mins = Math.floor((totalSecs % 3600) / 60);
     const secs = totalSecs % 60;
@@ -45,10 +46,13 @@
 
   function getElapsedMs(st, nowMs) {
     const now = typeof nowMs === 'number' ? nowMs : Date.now();
-    if (st && st.state === 'running') {
-      return (now - st.startedAt) + st.accumulatedMs;
+    if (!st) return 0;
+    const acc = Math.max(0, Number(st.accumulatedMs) || 0);
+    if (st.state === 'running') {
+      const started = Number(st.startedAt) || now;
+      return Math.max(0, now - started) + acc;
     }
-    return st ? st.accumulatedMs : 0;
+    return acc;
   }
 
   return {

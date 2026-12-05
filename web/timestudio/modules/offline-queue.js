@@ -12,7 +12,8 @@
   function readQueue(storage) {
     try {
       const raw = storage ? storage.getItem(QUEUE_STORAGE_KEY) : null;
-      return JSON.parse(raw || '[]');
+      const parsed = JSON.parse(raw || '[]');
+      return Array.isArray(parsed) ? parsed : [];
     } catch (e) {
       return [];
     }

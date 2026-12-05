@@ -144,27 +144,45 @@ function dre_dispatch_timestudio_core(array $ctx) {
         $cur_logs = dre_collection_get_all('worklogs');
 
         if (!empty($batch['entries']) && is_array($batch['entries'])) {
+            $by_idem = [];
+            foreach ($cur_logs as $existing_wl) {
+                $ek = trim((string)($existing_wl['idempotency_key'] ?? ''));
+                if ($ek !== '') $by_idem[$ek] = $existing_wl['id'] ?? '';
+            }
+            $changed = false;
             foreach ($batch['entries'] as $entry) {
+                $idem = trim((string)($entry['idempotency_key'] ?? ''));
+                if ($idem !== '' && isset($by_idem[$idem])) {
+                    $synced[] = [
+                        'idempotency_key' => $idem,
+                        'id' => $by_idem[$idem],
+                        'status' => 'APPROVED'
+                    ];
+                    continue;
+                }
                 $new_wl = [
                     'id' => 'wl-' . uniqid(),
+                    'idempotency_key' => $idem,
                     'professional_id' => $entry['professional_id'] ?? 'pro-01',
                     'professional_name' => $current_sess['name'] ?? 'Dra. Danielle Braatz',
                     'contract_id' => $entry['contract_id'] ?? 'ct-001',
                     'contract_label' => 'Contrato #' . ($entry['contract_id'] ?? 'ct-001'),
                     'stage_id' => $entry['stage_id'] ?? 'stg_1',
                     'date' => $entry['work_date'] ?? date('Y-m-d'),
-                    'minutes' => intval($entry['minutes'] ?? 60),
+                    'minutes' => max(0, intval($entry['minutes'] ?? 60)),
                     'description' => $entry['description'] ?? 'Apontamento Time Studio',
                     'created_at' => date('Y-m-d H:i:s')
                 ];
                 array_unshift($cur_logs, $new_wl);
+                if ($idem !== '') $by_idem[$idem] = $new_wl['id'];
+                $changed = true;
                 $synced[] = [
-                    'idempotency_key' => $entry['idempotency_key'] ?? uniqid(),
+                    'idempotency_key' => $idem !== '' ? $idem : uniqid(),
                     'id' => $new_wl['id'],
                     'status' => 'APPROVED'
                 ];
             }
-            dre_collection_save_all('worklogs', $cur_logs);
+            if ($changed) dre_collection_save_all('worklogs', $cur_logs);
         }
         json_response(['synced' => $synced, 'count' => count($synced)]);
     }
@@ -433,7 +451,7 @@ function dre_dispatch_timestudio_team(array $ctx) {
         array_unshift($invites, $new_invite);
         dre_collection_save_all('timestudio_invites', $invites);
 
-        $office_name = trim((string)($current_sess['company_name'] ?? 'DRE Jurídico'));
+        $office_name = trim((string)($current_sess['office'] ?? $current_sess['company_name'] ?? 'DRE Jurídico'));
         $safe_name = htmlspecialchars($prof_name, ENT_QUOTES, 'UTF-8');
         $safe_office = htmlspecialchars($office_name, ENT_QUOTES, 'UTF-8');
         $safe_url = htmlspecialchars($full_invite_url, ENT_QUOTES, 'UTF-8');

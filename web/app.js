@@ -133,10 +133,10 @@ function render(){
       </div>
       <div class="runway-stat-box" style="text-align:right;border-radius:10px;padding:8px 18px;min-width:170px;">
         <div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;">Autonomia Estimada</div>
-        <div style="font-size:22px;font-weight:900;color:${Number(runwayMeses)>3||runwayMeses==='?'?'#16a34a':'#ea580c'};">
-          ${runwayMeses === '?' ? 'Sustentável' : runwayMeses + ' Meses'}
+        <div style="font-size:22px;font-weight:900;color:${Number(runwayMeses)>3||runwayMeses==='∞'?'#16a34a':'#ea580c'};">
+          ${runwayMeses === '∞' ? 'Sustentável' : runwayMeses + ' Meses'}
         </div>
-        <div style="font-size:10px;color:#94a3b8;">${runwayMeses==='?'?'Caixa com superávit':'Com a estrutura atual'}</div>
+        <div style="font-size:10px;color:#94a3b8;">${runwayMeses==='∞'?'Caixa com superávit':'Com a estrutura atual'}</div>
       </div>
     `;
   }
@@ -202,7 +202,7 @@ function render(){
     <div class="hint" style="margin-top:10px;">Demonstrativo gerencial científico calibrado com regras OAB e CPC 00.</div>
   `;
 
-  $('#entries').innerHTML=entries.length?entries.slice().sort((a,b)=>b.data.localeCompare(a.data)).map(e=>`<tr data-record-id="${esc(e.id)}"><td>${esc(e.data.split('-').reverse().join('/'))}</td><td>${esc(e.descricao)}</td><td>${esc(e.area)}</td><td><span class="${e.tipo==='patrimonial'?'pill-custom':''}">${{receita:'Receita',custo:'Custo',despesa:'Despesa',patrimonial:'Patrimonial (Não-DRE)'}[e.tipo]||esc(e.tipo)}</span></td><td class="num">${money(e.valor)}</td><td class="desktop-only">${canWrite()?`<div style="display:flex;gap:6px;align-items:center;"><button type="button" class="btn-action edit" data-edit-entry="${esc(e.id)}" title="Editar lançamento" aria-label="Editar lançamento ${esc(e.descricao)}"><span>✏️</span> Editar</button><button type="button" class="btn-action delete" data-delete="${esc(e.id)}" title="Excluir lançamento" aria-label="Excluir lançamento ${esc(e.descricao)}"><span>🗑️</span> Excluir</button></div>`:''}</td></tr>`).join(''):'<tr><td colspan="6" class="empty">Nenhum lançamento neste escritório.</td></tr>';
+  $('#entries').innerHTML=entries.length?entries.slice().sort((a,b)=>(b.data||'').localeCompare(a.data||'')).map(e=>`<tr data-record-id="${esc(e.id)}"><td>${esc((e.data||'').split('-').reverse().join('/'))}</td><td>${esc(e.descricao)}</td><td>${esc(e.area)}</td><td><span class="${e.tipo==='patrimonial'?'pill-custom':''}">${{receita:'Receita',custo:'Custo',despesa:'Despesa',patrimonial:'Patrimonial (Não-DRE)'}[e.tipo]||esc(e.tipo)}</span></td><td class="num">${money(e.valor)}</td><td class="desktop-only">${canWrite()?`<div style="display:flex;gap:6px;align-items:center;"><button type="button" class="btn-action edit" data-edit-entry="${esc(e.id)}" title="Editar lançamento" aria-label="Editar lançamento ${esc(e.descricao)}"><span>✏️</span> Editar</button><button type="button" class="btn-action delete" data-delete="${esc(e.id)}" title="Excluir lançamento" aria-label="Excluir lançamento ${esc(e.descricao)}"><span>🗑️</span> Excluir</button></div>`:''}</td></tr>`).join(''):'<tr><td colspan="6" class="empty">Nenhum lançamento neste escritório.</td></tr>';
   
   const dreRows=$('#dre-rows');
   if(dreRows){
@@ -340,7 +340,7 @@ function showToast(message, type = 'info') {
   const border = type === 'success' ? '#10b981' : (type === 'danger' || type === 'error' ? '#ef4444' : (type === 'warning' ? '#f59e0b' : '#3b82f6'));
   const icon = type === 'success' ? '✓' : (type === 'danger' || type === 'error' ? '🗑️' : (type === 'warning' ? '⚠️' : 'ℹ️'));
   toast.style.cssText = `background:${bg};border:1px solid ${border};color:#fff;padding:12px 18px;border-radius:10px;font-size:13px;font-weight:600;box-shadow:0 10px 25px rgba(0,0,0,0.25);display:flex;align-items:center;gap:12px;pointer-events:auto;transition:all .3s ease;animation:toastSlideIn .25s ease-out;`;
-  toast.innerHTML = `<span style="font-size:15px;background:rgba(255,255,255,0.2);width:28px;height:28px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;">${icon}</span><span style="flex:1;line-height:1.4;">${message}</span>`;
+  toast.innerHTML = `<span style="font-size:15px;background:rgba(255,255,255,0.2);width:28px;height:28px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;">${icon}</span><span style="flex:1;line-height:1.4;">${esc(message)}</span>`;
   container.appendChild(toast);
   setTimeout(() => {
     toast.style.opacity = '0';
@@ -380,22 +380,25 @@ async function handleDeleteEntry(id) {
 
   if (!confirm(confirmMsg)) return;
 
+  const prevEntries = (entries || []).slice();
   // 1. Atualização otimista imediata
-  addDeletedEntryId(id);
-  entries = (entries || []).filter(e => String(e.id) !== String(id));
+  entries = prevEntries.filter(e => String(e.id) !== String(id));
   render();
   filterEntries();
   if (typeof refreshCompleteDRE === 'function') refreshCompleteDRE();
 
-  // 2. Notifica o backend
+  // 2. Notifica o backend antes de confirmar exclusão persistente
   try {
     await api('/entries/' + encodeURIComponent(id), { method: 'DELETE' });
+    addDeletedEntryId(id);
+    showToast('✓ Lançamento financeiro excluído com sucesso.', 'success');
   } catch (err) {
-    console.warn('Exclusão sincronizada localmente:', err);
+    entries = prevEntries;
+    render();
+    filterEntries();
+    if (typeof refreshCompleteDRE === 'function') refreshCompleteDRE();
+    showToast(err?.message || 'Erro ao excluir lançamento no servidor.', 'error');
   }
-
-  // 3. Feedback visual
-  showToast('✓ Lançamento financeiro excluído com sucesso.', 'success');
 }
 
 async function refresh(){
@@ -713,7 +716,6 @@ function getDemoBills() {
 }
 
 function ensureSynchronizedDemoData() {
-  localStorage.setItem('dre_base_purged_flag', 'true');
   if (!entries) entries = [];
   if (!customers) customers = [];
   if (!contracts) contracts = [];
@@ -728,17 +730,12 @@ async function start(){
       user = await api('/me');
     } catch(meErr) {
       const cached = sessionStorage.getItem('dre_user') || localStorage.getItem('dre_user');
-      if (cached) {
+      if (cached && token) {
         try { user = JSON.parse(cached); } catch(e){}
       }
       if (!user) {
-        user = {
-          email: 'danielle.braatz@hotmail.com',
-          name: 'Dra. Danielle Braatz',
-          role: 'admin',
-          office: 'Almeida Braatz Advocacia',
-          office_name: 'Almeida Braatz Advocacia'
-        };
+        showLogin();
+        return;
       }
     }
     document.getElementById('login-layer').hidden = true;
@@ -6967,11 +6964,11 @@ async function generateHealthClosingReport(targetMonth, targetClosingDate, exist
   }
   const insights = (typeof calcCommercialInsights === 'function') ? calcCommercialInsights(raw) : null;
 
-  const atendimentos = Number(raw.atendimentos || 0);
-  const contratos = Number(raw.contratos_fechados || 0);
-  const ticketMedio = Number(raw.ticket_medio || 0);
-  const pipeline = Number(raw.valor_pipeline || 0);
-  const cicloDias = Number(raw.tempo_medio_fechamento_dias || 0);
+  const atendimentos = Number(raw.atendimentos ?? raw.leads ?? 0);
+  const contratos = Number(raw.contratos_fechados ?? raw.contracts ?? 0);
+  const ticketMedio = Number(raw.ticket_medio ?? 0);
+  const pipeline = Number(raw.valor_pipeline ?? 0);
+  const cicloDias = Number(raw.tempo_medio_fechamento_dias ?? raw.sla ?? 0);
   const convRate = atendimentos > 0 ? ((contratos / atendimentos) * 100).toFixed(1) + '%' : '0.0%';
   const revEsperada = contratos * ticketMedio;
 
@@ -6979,14 +6976,16 @@ async function generateHealthClosingReport(targetMonth, targetClosingDate, exist
     { label: 'Data de Corte', value: closing.formattedClosingDate, sub: closing.isCustomCutoff ? 'Corte Definido' : 'Último Dia do Mês', color: '#EBB52C' },
     { label: 'Atendimentos Totais', value: atendimentos.toLocaleString('pt-BR'), sub: `Acumulado ${closing.competenceLabel}`, color: '#0284c7' },
     { label: 'Contratos Fechados', value: contratos.toLocaleString('pt-BR'), sub: `Conversão: ${convRate}`, color: '#10b981' },
-    { label: 'Ticket Médio', value: moneyFmt(ticketMedio), sub: 'Por contrato fechado', color: '#d97706' },
-    { label: 'Receita Contratada', value: moneyFmt(revEsperada), sub: 'Valor acumulado no mês', color: '#010E38' }
+    { label: 'Ticket Médio', value: money(ticketMedio), sub: 'Por contrato fechado', color: '#d97706' },
+    { label: 'Receita Contratada', value: money(revEsperada), sub: 'Valor acumulado no mês', color: '#010E38' }
   ];
 
-  const origens = raw.origens_leads || [
-    { origem: 'Indicação de Clientes', qtd: Math.round(atendimentos * 0.45) },
-    { origem: 'Google / Tráfego Orgânico', qtd: Math.round(atendimentos * 0.30) },
-    { origem: 'Redes Sociais & Parcerias', qtd: Math.round(atendimentos * 0.25) }
+  const srcObj = raw.sources || {};
+  const origens = Array.isArray(raw.origens_leads) ? raw.origens_leads : [
+    { origem: 'Anúncios Online', qtd: Number(srcObj.ads || 0) },
+    { origem: 'Orgânico / Conteúdo', qtd: Number(srcObj.organic || 0) },
+    { origem: 'Indicações / Parceiros', qtd: Number(srcObj.referral || 0) },
+    { origem: 'Balcão / Outros', qtd: Number(srcObj.other || 0) }
   ];
 
   const origensTableHtml = `
@@ -7032,7 +7031,7 @@ async function generateHealthClosingReport(targetMonth, targetClosingDate, exist
     ],
     conclusion: `
       <p style="margin:0 0 6px 0;"><strong>Diagnóstico de Conversão:</strong> A banca encerrou o período em <strong>${esc(closing.formattedClosingDate)}</strong> com taxa de conversão em <strong>${convRate}</strong> e tempo médio de ciclo de <strong>${cicloDias} dias</strong>.</p>
-      <p style="margin:0;"><strong>Diretriz de Fechamento:</strong> Manter follow-up imediato sobre o pipeline ativo de <strong>${moneyFmt(pipeline)}</strong> para garantir a sustentabilidade das receitas da próxima competência.</p>
+      <p style="margin:0;"><strong>Diretriz de Fechamento:</strong> Manter follow-up imediato sobre o pipeline ativo de <strong>${money(pipeline)}</strong> para garantir a sustentabilidade das receitas da próxima competência.</p>
     `
   }, existingWindow);
 }
@@ -7046,17 +7045,10 @@ async function generateHoursClosingReport(targetMonth, targetClosingDate, existi
   const closing = getClosingDateDetails(month, targetClosingDate);
 
   let logs = [];
-  let token = localStorage.getItem('access_token') || localStorage.getItem('token') || '';
+  let prodData = {};
   try {
-    const res = await fetch(`/api/productivity?month=${encodeURIComponent(month)}`, {
-      headers: { 'Authorization': `Bearer ${token}` }
-    });
-    if (res.ok) {
-      const text = await res.text();
-      let data = {};
-      try { data = text ? JSON.parse(text) : {}; } catch(e) { data = {}; }
-      logs = data.logs || (Array.isArray(data) ? data : []);
-    }
+    prodData = await api(`/productivity?month=${encodeURIComponent(month)}`) || {};
+    logs = Array.isArray(prodData.logs) ? prodData.logs : (Array.isArray(prodData) ? prodData : []);
   } catch (e) {
     console.warn('Falha ao carregar logs para o relatório de horas:', e);
   }
@@ -7072,20 +7064,32 @@ async function generateHoursClosingReport(targetMonth, targetClosingDate, existi
   let naoFaturaveis = 0;
   const profMap = {};
 
-  logs.forEach(l => {
-    const h = Number(l.hours || l.horas || 0);
-    const c = Number(l.cost || l.custo || 0);
-    totalHoras += h;
-    totalCusto += c;
-    if (l.billable || l.faturavel) faturaveis += h;
-    else naoFaturaveis += h;
+  if (logs.length > 0) {
+    logs.forEach(l => {
+      const h = Number(l.hours || l.horas || (l.minutes ? l.minutes / 60 : 0));
+      const c = Number(l.cost || l.custo || (l.cost_cents ? l.cost_cents / 100 : 0));
+      totalHoras += h;
+      totalCusto += c;
+      if (l.billable || l.faturavel) faturaveis += h;
+      else naoFaturaveis += h;
 
-    const prof = l.lawyer || l.profissional || 'Equipe Geral';
-    if (!profMap[prof]) profMap[prof] = { horas: 0, custo: 0, logs: 0 };
-    profMap[prof].horas += h;
-    profMap[prof].custo += c;
-    profMap[prof].logs += 1;
-  });
+      const prof = l.lawyer || l.profissional || l.professional_name || 'Equipe Geral';
+      if (!profMap[prof]) profMap[prof] = { horas: 0, custo: 0, logs: 0 };
+      profMap[prof].horas += h;
+      profMap[prof].custo += c;
+      profMap[prof].logs += 1;
+    });
+  } else if (Array.isArray(prodData.professionals)) {
+    prodData.professionals.forEach(p => {
+      const h = Number(p.hours ?? ((p.minutes || 0) / 60));
+      const c = Number(p.cost ?? ((p.cost_cents || 0) / 100));
+      totalHoras += h;
+      totalCusto += c;
+      faturaveis += h;
+      const prof = p.name || 'Equipe Geral';
+      profMap[prof] = { horas: h, custo: c, logs: Number(p.entries_count || 0) };
+    });
+  }
 
   const custoMedioHora = totalHoras > 0 ? (totalCusto / totalHoras) : 0;
   const taxaFaturavel = totalHoras > 0 ? ((faturaveis / totalHoras) * 100).toFixed(1) + '%' : '0.0%';
@@ -7094,8 +7098,8 @@ async function generateHoursClosingReport(targetMonth, targetClosingDate, existi
     { label: 'Data de Corte', value: closing.formattedClosingDate, sub: closing.isCustomCutoff ? 'Corte Definido' : 'Último Dia do Mês', color: '#EBB52C' },
     { label: 'Total de Horas', value: `${totalHoras.toFixed(1)}h`, sub: `Até ${closing.formattedClosingDate}`, color: '#010E38' },
     { label: 'Aproveitamento Faturável', value: taxaFaturavel, sub: `${faturaveis.toFixed(1)}h faturáveis`, color: '#10b981' },
-    { label: 'Custo Total da Equipe', value: moneyFmt(totalCusto), sub: `Custo Médio: ${moneyFmt(custoMedioHora)}/h`, color: '#e11d48' },
-    { label: 'Registros Auditados', value: logs.length.toLocaleString('pt-BR'), sub: 'Apontamentos computados', color: '#0284c7' }
+    { label: 'Custo Total da Equipe', value: money(totalCusto), sub: `Custo Médio: ${money(custoMedioHora)}/h`, color: '#e11d48' },
+    { label: 'Registros Auditados', value: (logs.length || prodData?.totals?.entries_count || 0).toLocaleString('pt-BR'), sub: 'Apontamentos computados', color: '#0284c7' }
   ];
 
   const profs = Object.entries(profMap).map(([nome, d]) => ({
@@ -7123,8 +7127,8 @@ async function generateHoursClosingReport(targetMonth, targetClosingDate, existi
             <td><strong>${esc(p.nome)}</strong></td>
             <td style="text-align:right;">${p.logs}</td>
             <td style="text-align:right;">${p.horas.toFixed(1)}h</td>
-            <td style="text-align:right;">${moneyFmt(p.custo)}</td>
-            <td style="text-align:right;">${moneyFmt(p.custoHora)}</td>
+            <td style="text-align:right;">${money(p.custo)}</td>
+            <td style="text-align:right;">${money(p.custoHora)}</td>
           </tr>
         `).join('')}
       </tbody>
@@ -7133,8 +7137,8 @@ async function generateHoursClosingReport(targetMonth, targetClosingDate, existi
           <td>TOTAL GERAL DA BANCA</td>
           <td style="text-align:right;">${logs.length}</td>
           <td style="text-align:right;">${totalHoras.toFixed(1)}h</td>
-          <td style="text-align:right;">${moneyFmt(totalCusto)}</td>
-          <td style="text-align:right;">${moneyFmt(custoMedioHora)}</td>
+          <td style="text-align:right;">${money(totalCusto)}</td>
+          <td style="text-align:right;">${money(custoMedioHora)}</td>
         </tr>
       </tfoot>
     </table>
@@ -7151,7 +7155,7 @@ async function generateHoursClosingReport(targetMonth, targetClosingDate, existi
       { title: 'Absorção de Horas e Custo por Profissional', badge: `${profs.length} Profissionais`, contentHtml: profTableHtml }
     ],
     conclusion: `
-      <p style="margin:0 0 6px 0;"><strong>Conclusão Operacional:</strong> No fechamento consolidado em <strong>${esc(closing.formattedClosingDate)}</strong>, a banca absorveu <strong>${totalHoras.toFixed(1)}h</strong> de trabalho técnico com custo de <strong>${moneyFmt(totalCusto)}</strong>.</p>
+      <p style="margin:0 0 6px 0;"><strong>Conclusão Operacional:</strong> No fechamento consolidado em <strong>${esc(closing.formattedClosingDate)}</strong>, a banca absorveu <strong>${totalHoras.toFixed(1)}h</strong> de trabalho técnico com custo de <strong>${money(totalCusto)}</strong>.</p>
       <p style="margin:0;"><strong>Diretriz de Rentabilidade:</strong> A taxa de faturabilidade encerrou em <strong>${taxaFaturavel}</strong>. Recomenda-se manter o índice faturável acima de 70% para mitigar despesas ociosas na próxima competência.</p>
     `
   }, existingWindow);
@@ -7169,27 +7173,26 @@ async function generateStagesClosingReport(targetMonth, targetClosingDate, exist
   if (typeof currentStageReport !== 'undefined' && currentStageReport && currentStageReport.month === month) {
     report = currentStageReport;
   } else {
-    let token = localStorage.getItem('access_token') || localStorage.getItem('token') || '';
     try {
-      const res = await fetch(`/api/productivity/stages?month=${encodeURIComponent(month)}`, {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
-      if (res.ok) {
-        const text = await res.text();
-        try { report = text ? JSON.parse(text) : {}; } catch(e) { report = {}; }
-      }
+      report = await api(`/productivity/stages?month=${encodeURIComponent(month)}`);
     } catch (e) {
       console.warn('Falha ao carregar relatório de etapas:', e);
     }
   }
 
-  const stages = report?.stages || [
-    { stage: 'Petição Inicial / Distribuição', process_count: 14, avg_days: 12, cost: 2450 },
-    { stage: 'Audiência & Instrução', process_count: 22, avg_days: 48, cost: 5800 },
-    { stage: 'Sentença & Acórdão', process_count: 18, avg_days: 85, cost: 4200 },
-    { stage: 'Fase Recursal', process_count: 9, avg_days: 110, cost: 3100 },
-    { stage: 'Cumprimento de Sentença / Execução', process_count: 16, avg_days: 140, cost: 6700 }
-  ];
+  let stages = Array.isArray(report?.stages) ? report.stages : [];
+  if (stages.length === 0 && Array.isArray(report?.contracts)) {
+    const stMap = {};
+    report.contracts.forEach(ct => {
+      (ct.stages || []).forEach(s => {
+        const key = s.name || s.stage_name || s.stage_id || 'Etapa';
+        if (!stMap[key]) stMap[key] = { stage: key, process_count: 0, avg_days: 0, cost: 0 };
+        stMap[key].process_count += 1;
+        stMap[key].cost += Number(s.cost ?? ((s.cost_cents || 0) / 100));
+      });
+    });
+    stages = Object.values(stMap);
+  }
 
   let totalProcessos = 0;
   let totalCustoFases = 0;
@@ -7210,7 +7213,7 @@ async function generateStagesClosingReport(targetMonth, targetClosingDate, exist
     { label: 'Data de Corte', value: closing.formattedClosingDate, sub: closing.isCustomCutoff ? 'Corte Definido' : 'Último Dia do Mês', color: '#EBB52C' },
     { label: 'Processos Ativos Auditados', value: totalProcessos.toLocaleString('pt-BR'), sub: `Posição em ${closing.formattedClosingDate}`, color: '#010E38' },
     { label: 'Tempo Médio em Fase', value: `${tempoMedioGeral} dias`, sub: 'Duração média ponderada', color: '#0284c7' },
-    { label: 'Custo Alocado em Etapas', value: moneyFmt(totalCustoFases), sub: 'Alocação técnica direta', color: '#10b981' },
+    { label: 'Custo Alocado em Etapas', value: money(totalCustoFases), sub: 'Alocação técnica direta', color: '#10b981' },
     { label: 'Fases Mapeadas', value: stages.length.toString(), sub: 'Fluxo processual completo', color: '#d97706' }
   ];
 
@@ -7236,8 +7239,8 @@ async function generateStagesClosingReport(targetMonth, targetClosingDate, exist
               <td><strong>${esc(s.stage || s.etapa || 'Etapa')}</strong></td>
               <td style="text-align:right;">${qtd}</td>
               <td style="text-align:right;">${dias} dias</td>
-              <td style="text-align:right;">${moneyFmt(custo)}</td>
-              <td style="text-align:right;">${moneyFmt(unit)}</td>
+              <td style="text-align:right;">${money(custo)}</td>
+              <td style="text-align:right;">${money(unit)}</td>
             </tr>
           `;
         }).join('')}
@@ -7247,8 +7250,8 @@ async function generateStagesClosingReport(targetMonth, targetClosingDate, exist
           <td>TOTAL GERAL DO ACERVO</td>
           <td style="text-align:right;">${totalProcessos}</td>
           <td style="text-align:right;">${tempoMedioGeral} dias</td>
-          <td style="text-align:right;">${moneyFmt(totalCustoFases)}</td>
-          <td style="text-align:right;">${moneyFmt(totalProcessos > 0 ? totalCustoFases / totalProcessos : 0)}</td>
+          <td style="text-align:right;">${money(totalCustoFases)}</td>
+          <td style="text-align:right;">${money(totalProcessos > 0 ? totalCustoFases / totalProcessos : 0)}</td>
         </tr>
       </tfoot>
     </table>
@@ -7280,39 +7283,29 @@ async function generateManagementClosingReport(targetMonth, targetClosingDate, e
   const closing = getClosingDateDetails(month, targetClosingDate);
 
   let mgmtData = null;
-  let token = localStorage.getItem('access_token') || localStorage.getItem('token') || '';
   try {
-    const res = await fetch(`/api/management?month=${encodeURIComponent(month)}`, {
-      headers: { 'Authorization': `Bearer ${token}` }
-    });
-    if (res.ok) {
-      const text = await res.text();
-      try { mgmtData = text ? JSON.parse(text) : {}; } catch(e) { mgmtData = {}; }
-    }
+    mgmtData = await api(`/management?month=${encodeURIComponent(month)}`);
   } catch (e) {
     console.warn('Falha ao carregar metas e gestão:', e);
   }
 
-  const metaTarget = Number(mgmtData?.meta_target || 75000);
-  const rev = Number(mgmtData?.financials?.gross_revenue || mgmtData?.revenue || 68450);
-  const cost = Number(mgmtData?.financials?.total_costs || mgmtData?.costs || 24120);
+  const atual = mgmtData?.comparativo?.atual || {};
+  const metaTarget = Number(mgmtData?.meta_target ?? ((mgmtData?.meta?.receita_centavos || 0) / 100));
+  const rev = Number(mgmtData?.financials?.gross_revenue ?? mgmtData?.revenue ?? ((atual.receita_centavos || 0) / 100));
+  const cost = Number(mgmtData?.financials?.total_costs ?? mgmtData?.costs ?? (((atual.custos_centavos || 0) + (atual.despesas_centavos || 0)) / 100));
   const resultado = rev - cost;
   const marginPct = rev > 0 ? ((resultado / rev) * 100) : 0;
   const atingPct = metaTarget > 0 ? ((rev / metaTarget) * 100).toFixed(1) + '%' : '0.0%';
 
   const kpis = [
     { label: 'Data de Corte', value: closing.formattedClosingDate, sub: closing.isCustomCutoff ? 'Corte Definido' : 'Último Dia do Mês', color: '#EBB52C' },
-    { label: 'Meta Fixada', value: moneyFmt(metaTarget), sub: `Competência ${closing.competenceLabel}`, color: '#010E38' },
-    { label: 'Faturamento Realizado', value: moneyFmt(rev), sub: `Atingimento: ${atingPct}`, color: '#10b981' },
-    { label: 'Despesas & Custos', value: moneyFmt(cost), sub: 'Execução orçamentária', color: '#e11d48' },
-    { label: 'Resultado Líquido', value: moneyFmt(resultado), sub: `Margem: ${marginPct.toFixed(1)}%`, color: '#0284c7' }
+    { label: 'Meta Fixada', value: money(metaTarget), sub: `Competência ${closing.competenceLabel}`, color: '#010E38' },
+    { label: 'Faturamento Realizado', value: money(rev), sub: `Atingimento: ${atingPct}`, color: '#10b981' },
+    { label: 'Despesas & Custos', value: money(cost), sub: 'Execução orçamentária', color: '#e11d48' },
+    { label: 'Resultado Líquido', value: money(resultado), sub: `Margem: ${marginPct.toFixed(1)}%`, color: '#0284c7' }
   ];
 
-  const areas = mgmtData?.areas || [
-    { area: 'Direito Trabalhista Patronal', receita: rev * 0.40, custo: cost * 0.35 },
-    { area: 'Direito Civil & Contratos', receita: rev * 0.35, custo: cost * 0.40 },
-    { area: 'Direito Societário & M&A', receita: rev * 0.25, custo: cost * 0.25 }
-  ];
+  const areas = Array.isArray(mgmtData?.areas) ? mgmtData.areas : (Array.isArray(mgmtData?.areas_selecionadas) ? mgmtData.areas_selecionadas : []);
 
   const areasTableHtml = areas.length > 0 ? `
     <table class="report-table">
@@ -7336,9 +7329,9 @@ async function generateManagementClosingReport(targetMonth, targetClosingDate, e
           return `
             <tr>
               <td><strong>${esc(a.area || 'Especialidade')}</strong></td>
-              <td style="text-align:right;">${moneyFmt(r)}</td>
-              <td style="text-align:right;">${moneyFmt(c)}</td>
-              <td style="text-align:right;color:${resArea >= 0 ? '#16a34a' : '#dc2626'};font-weight:700;">${moneyFmt(resArea)}</td>
+              <td style="text-align:right;">${money(r)}</td>
+              <td style="text-align:right;">${money(c)}</td>
+              <td style="text-align:right;color:${resArea >= 0 ? '#16a34a' : '#dc2626'};font-weight:700;">${money(resArea)}</td>
               <td style="text-align:center;">${m}</td>
               <td style="text-align:center;">${part}</td>
             </tr>
@@ -7348,9 +7341,9 @@ async function generateManagementClosingReport(targetMonth, targetClosingDate, e
       <tfoot>
         <tr>
           <td>TOTAL GERAL DA BANCA</td>
-          <td style="text-align:right;">${moneyFmt(rev)}</td>
-          <td style="text-align:right;">${moneyFmt(cost)}</td>
-          <td style="text-align:right;">${moneyFmt(resultado)}</td>
+          <td style="text-align:right;">${money(rev)}</td>
+          <td style="text-align:right;">${money(cost)}</td>
+          <td style="text-align:right;">${money(resultado)}</td>
           <td style="text-align:center;">${marginPct.toFixed(1)}%</td>
           <td style="text-align:center;">100,0%</td>
         </tr>
@@ -7370,7 +7363,7 @@ async function generateManagementClosingReport(targetMonth, targetClosingDate, e
     ],
     conclusion: `
       <p style="margin:0 0 6px 0;"><strong>Encerramento de Metas:</strong> A banca alcançou <strong>${atingPct}</strong> da meta fixada para ${esc(closing.competenceLabel)} até a data de corte em <strong>${esc(closing.formattedClosingDate)}</strong>.</p>
-      <p style="margin:0;"><strong>Diretriz Estratégica:</strong> O resultado líquido consolidado foi de <strong>${moneyFmt(resultado)}</strong>, reforçando o cumprimento das diretrizes de liquidez e sustentabilidade financeira.</p>
+      <p style="margin:0;"><strong>Diretriz Estratégica:</strong> O resultado líquido consolidado foi de <strong>${money(resultado)}</strong>, reforçando o cumprimento das diretrizes de liquidez e sustentabilidade financeira.</p>
     `
   }, existingWindow);
 }

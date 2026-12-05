@@ -53,14 +53,13 @@
       } else if (t === 'custo') {
         custos += v;
       } else if (t === 'despesa') {
-        if (d.includes('software') || d.includes('tecnologia') || d.includes('sistema') || d.includes('ti') || n.includes('soft') || n.includes('tec')) {
+        const cls = classifyExpenseGroup(d, n);
+        if (cls === 'G07') {
           despTecnologia += v;
-        } else if (d.includes('pessoal') || d.includes('equipe') || d.includes('folha') || d.includes('salário') || d.includes('pró-labore') || n.includes('folha') || n.includes('pessoal')) {
+        } else if (cls === 'G04') {
           despPessoal += v;
-        } else if (d.includes('comercial') || d.includes('marketing') || d.includes('ads') || d.includes('anúncio') || d.includes('oab') || n.includes('mkt')) {
+        } else if (cls === 'G06') {
           despComercial += v;
-        } else if (d.includes('aluguel') || d.includes('condomínio') || d.includes('admin') || d.includes('contador') || n.includes('admin')) {
-          despAdmin += v;
         } else {
           despAdmin += v;
         }
@@ -179,43 +178,37 @@
     };
   }
 
+  function classifyExpenseGroup(d, n) {
+    if (d.includes('software') || d.includes('tecnologia') || d.includes('sistema') || /\bti\b/.test(d) || n.includes('soft') || n.includes('tec')) {
+      return 'G07';
+    }
+    if (d.includes('pessoal') || d.includes('equipe') || d.includes('folha') || d.includes('salário') || d.includes('pró-labore') || n.includes('folha') || n.includes('pessoal')) {
+      return 'G04';
+    }
+    if (d.includes('comercial') || d.includes('marketing') || d.includes('ads') || d.includes('anúncio') || d.includes('oab') || n.includes('mkt')) {
+      return 'G06';
+    }
+    return 'G05';
+  }
+
   function filterEntriesForDreGroup(entriesList, targetGroups, targetMonth) {
     const grps = (targetGroups || '').split(',').map(s => s.trim().toUpperCase());
     return (entriesList || []).filter(e => {
       if (targetMonth && (!e.data || !e.data.startsWith(targetMonth))) return false;
       const t = (e.tipo || '').toLowerCase();
       const d = (e.descricao || '').toLowerCase();
+      const n = (e.nature_id || '').toLowerCase();
 
-      if (grps.includes('G01')) {
-        if (t === 'receita') return true;
+      if (grps.includes('G01') && t === 'receita') return true;
+      if (grps.includes('G02') && t === 'deducao') return true;
+      if ((grps.includes('G01,G02') || (grps.includes('G01') && grps.includes('G02'))) && (t === 'receita' || t === 'deducao')) return true;
+      if (grps.includes('G03') && t === 'custo') return true;
+      if (t === 'despesa') {
+        if (grps.includes('G08')) return true;
+        const expGrp = classifyExpenseGroup(d, n);
+        if (grps.includes(expGrp)) return true;
       }
-      if (grps.includes('G02')) {
-        if (t === 'deducao') return true;
-      }
-      if (grps.includes('G01,G02') || (grps.includes('G01') && grps.includes('G02'))) {
-        if (t === 'receita' || t === 'deducao') return true;
-      }
-      if (grps.includes('G03')) {
-        if (t === 'custo') return true;
-      }
-      if (grps.includes('G04')) {
-        if (t === 'despesa' && (d.includes('pessoal') || d.includes('equipe') || d.includes('folha') || d.includes('salário') || d.includes('pró-labore'))) return true;
-      }
-      if (grps.includes('G05')) {
-        if (t === 'despesa' && (d.includes('aluguel') || d.includes('condomínio') || d.includes('admin') || d.includes('contador'))) return true;
-      }
-      if (grps.includes('G06')) {
-        if (t === 'despesa' && (d.includes('comercial') || d.includes('marketing') || d.includes('ads') || d.includes('oab'))) return true;
-      }
-      if (grps.includes('G07')) {
-        if (t === 'despesa' && (d.includes('software') || d.includes('sistema') || d.includes('tecnologia') || d.includes('ti'))) return true;
-      }
-      if (grps.includes('G08')) {
-        if (t === 'despesa') return true;
-      }
-      if (grps.includes('G11') || grps.includes('PATRIMONIAL')) {
-        if (t === 'patrimonial') return true;
-      }
+      if ((grps.includes('G11') || grps.includes('PATRIMONIAL')) && t === 'patrimonial') return true;
       return false;
     }).map(e => ({
       id: e.id,
