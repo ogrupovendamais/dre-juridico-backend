@@ -73,6 +73,19 @@ $content_type = 'application/json; charset=utf-8';
 $current_sess = !empty($auth_bearer_token) ? dre_session_get($auth_bearer_token) : null;
 $actor_name = $current_sess['name'] ?? ($current_sess['email'] ?? 'Sistema');
 
+/**
+ * Envia uma resposta JSON e encerra a requisicao.
+ * Equivale exatamente a: http_response_code($status); header('Content-Type: application/json; charset=utf-8');
+ * echo json_encode($data, $flags); exit;
+ * $flags: padrao JSON_UNESCAPED_UNICODE (use 0 para preservar rotas legadas que nao usavam flags).
+ */
+function json_response($data, $status = 200, $flags = JSON_UNESCAPED_UNICODE) {
+    http_response_code($status);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode($data, $flags);
+    exit;
+}
+
 // Helper centralizado para envio de e-mail transacional (Resend API -> SMTP -> PHP mail)
 function dre_send_transactional_email($to_email, $subject_plain, $html_body, $reply_to = '') {
     $res = ['sent' => false, 'method' => 'none', 'error' => ''];
@@ -211,10 +224,7 @@ function dre_send_transactional_email($to_email, $subject_plain, $html_body, $re
 // Endpoint auxiliar de diagnóstico de infraestrutura (somente leitura)
 if ($ep_clean === 'health' && $method === 'GET') {
     dre_pdo($db_driver);
-    http_response_code(200);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode(['ok' => true, 'engine' => 'hostinger-native', 'db_driver' => $db_driver], JSON_UNESCAPED_UNICODE);
-    exit;
+    json_response(['ok' => true, 'engine' => 'hostinger-native', 'db_driver' => $db_driver]);
 }
 
 // --- AUTENTICAÇÃO E GOVERNANÇA NATIVA (MYSQL / SQLITE) ---
@@ -233,16 +243,13 @@ if ($ep_clean === 'offices/register' && $method === 'POST' && !empty($body)) {
             'title' => 'Sócio Titular',
         ]);
         dre_audit_add($email_key, 'Cadastro de Escritório', trim($req['office_name']));
-        http_response_code(200);
-        header('Content-Type: application/json; charset=utf-8');
-        echo json_encode([
+        json_response([
             'ok' => true,
             'office_name' => $u['office_name'],
             'email' => $u['email'],
             'name' => $u['name'],
             'role' => $u['role']
-        ], JSON_UNESCAPED_UNICODE);
-        exit;
+        ]);
     }
 }
 
@@ -254,10 +261,7 @@ if ($ep_clean === 'governance/purge-test-data' && $method === 'POST') {
         dre_collection_save_all($c, []);
     }
     dre_audit_add($actor_name, 'Limpeza de Base de Testes', 'Todas as coleções');
-    http_response_code(200);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode(['ok' => true, 'message' => 'Base de testes limpa com sucesso. Todos os lançamentos e apontamentos foram resetados para produção.'], JSON_UNESCAPED_UNICODE);
-    exit;
+    json_response(['ok' => true, 'message' => 'Base de testes limpa com sucesso. Todos os lançamentos e apontamentos foram resetados para produção.']);
 }
 
 // 0.02 /api/governance/users
@@ -281,10 +285,7 @@ if ($ep_clean === 'governance/users') {
                 'office_name' => $office_name,
             ]);
             if (!$saved_u) {
-                http_response_code(500);
-                header('Content-Type: application/json; charset=utf-8');
-                echo json_encode(['detail' => 'Falha ao gravar usuário no banco de dados.'], JSON_UNESCAPED_UNICODE);
-                exit;
+                json_response(['detail' => 'Falha ao gravar usuário no banco de dados.'], 500);
             }
             dre_audit_add($actor_name, 'Cadastro de Usuário', $em);
 
@@ -312,16 +313,13 @@ if ($ep_clean === 'governance/users') {
                 . "</div></body></html>";
             $mail_res = dre_send_transactional_email($em, "Seu acesso ao DRE Jurídico · {$office_name}", $welcome_html, trim((string)($current_sess['email'] ?? '')));
         }
-        http_response_code(201);
-        header('Content-Type: application/json; charset=utf-8');
-        echo json_encode([
+        json_response([
             'ok' => true,
             'email' => $em,
             'email_sent' => (bool)$mail_res['sent'],
             'email_method' => $mail_res['method'],
             'email_error' => $mail_res['error']
-        ], JSON_UNESCAPED_UNICODE);
-        exit;
+        ], 201);
     }
 
     $all_users = dre_users_all();
@@ -337,10 +335,7 @@ if ($ep_clean === 'governance/users') {
         }
         $gov_users[] = $u;
     }
-    http_response_code(200);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode($gov_users, JSON_UNESCAPED_UNICODE);
-    exit;
+    json_response($gov_users);
 }
 
 // 0.02b /api/governance/users/purge-others e DELETE /api/governance/users/{email}
@@ -348,27 +343,18 @@ if ($ep_clean === 'governance/users/purge-others' && $method === 'POST') {
     $keep_email = strtolower(trim((string)($current_sess['email'] ?? '')));
     dre_users_purge_except($keep_email);
     dre_audit_add($actor_name, 'Limpeza de Acessos Secundários', $keep_email ?: 'Todos');
-    http_response_code(200);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode(['ok' => true, 'kept' => $keep_email], JSON_UNESCAPED_UNICODE);
-    exit;
+    json_response(['ok' => true, 'kept' => $keep_email]);
 }
 
 if (preg_match('#^governance/users/(.+)$#', $ep_clean, $m_usr) && $method === 'DELETE') {
     $target_email = strtolower(trim(rawurldecode($m_usr[1])));
     $my_email = strtolower(trim((string)($current_sess['email'] ?? '')));
     if ($target_email === '' || $target_email === $my_email) {
-        http_response_code(400);
-        header('Content-Type: application/json; charset=utf-8');
-        echo json_encode(['detail' => 'Não é possível excluir a conta administradora atualmente logada.'], JSON_UNESCAPED_UNICODE);
-        exit;
+        json_response(['detail' => 'Não é possível excluir a conta administradora atualmente logada.'], 400);
     }
     dre_user_delete($target_email);
     dre_audit_add($actor_name, 'Revogação de Acesso', $target_email);
-    http_response_code(200);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode(['ok' => true, 'deleted' => $target_email], JSON_UNESCAPED_UNICODE);
-    exit;
+    json_response(['ok' => true, 'deleted' => $target_email]);
 }
 
 // 0.03 /api/governance/audit
@@ -379,66 +365,45 @@ if (strpos($ep_clean, 'governance/audit') === 0) {
             ['timestamp' => date('Y-m-d H:i:s'), 'actor' => $actor_name, 'action' => 'Acesso ao Sistema', 'target_id' => 'Painel DRE Jurídico']
         ];
     }
-    http_response_code(200);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode($logs, JSON_UNESCAPED_UNICODE);
-    exit;
+    json_response($logs);
 }
 
 // 0.04 /api/account/mfa/* e /api/account/change-password e /api/account/sessions/revoke-all
 if ($ep_clean === 'account/mfa/status') {
     $u = $current_sess ? dre_user_find($current_sess['email']) : null;
     $enabled = $u ? !empty($u['mfa_enabled']) : false;
-    http_response_code(200);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode(['enabled' => $enabled, 'status' => $enabled ? 'active' : 'inactive'], JSON_UNESCAPED_UNICODE);
-    exit;
+    json_response(['enabled' => $enabled, 'status' => $enabled ? 'active' : 'inactive']);
 }
 if ($ep_clean === 'account/mfa/setup' && $method === 'POST') {
     $secret = strtoupper(bin2hex(random_bytes(8)));
     if ($current_sess) {
         dre_user_upsert(['email' => $current_sess['email'], 'mfa_secret' => $secret]);
     }
-    http_response_code(200);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode(['secret' => $secret, 'otpauth_url' => 'otpauth://totp/DREJuridico:' . urlencode($current_sess['email'] ?? 'admin') . '?secret=' . $secret . '&issuer=DREJuridico'], JSON_UNESCAPED_UNICODE);
-    exit;
+    json_response(['secret' => $secret, 'otpauth_url' => 'otpauth://totp/DREJuridico:' . urlencode($current_sess['email'] ?? 'admin') . '?secret=' . $secret . '&issuer=DREJuridico']);
 }
 if ($ep_clean === 'account/mfa/confirm' && $method === 'POST') {
     if ($current_sess) {
         dre_user_upsert(['email' => $current_sess['email'], 'mfa_enabled' => 1]);
         dre_audit_add($actor_name, 'Ativação MFA', $current_sess['email']);
     }
-    http_response_code(200);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode(['ok' => true, 'enabled' => true], JSON_UNESCAPED_UNICODE);
-    exit;
+    json_response(['ok' => true, 'enabled' => true]);
 }
 if ($ep_clean === 'account/change-password' && $method === 'POST') {
     $input = $get_request_json();
     $new_pw = trim($input['new_password'] ?? '');
     if (strlen($new_pw) < 6 || !$current_sess) {
-        http_response_code(400);
-        header('Content-Type: application/json; charset=utf-8');
-        echo json_encode(['detail' => 'Nova senha deve ter pelo menos 6 caracteres.'], JSON_UNESCAPED_UNICODE);
-        exit;
+        json_response(['detail' => 'Nova senha deve ter pelo menos 6 caracteres.'], 400);
     }
     dre_user_upsert(['email' => $current_sess['email'], 'password' => $new_pw]);
     dre_audit_add($actor_name, 'Alteração de Senha', $current_sess['email']);
-    http_response_code(200);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode(['ok' => true, 'message' => 'Senha alterada com sucesso.'], JSON_UNESCAPED_UNICODE);
-    exit;
+    json_response(['ok' => true, 'message' => 'Senha alterada com sucesso.']);
 }
 if ($ep_clean === 'account/sessions/revoke-all' && $method === 'POST') {
     if ($current_sess) {
         dre_sessions_revoke_all($current_sess['email']);
         dre_audit_add($actor_name, 'Revogação de Sessões', $current_sess['email']);
     }
-    http_response_code(200);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode(['ok' => true, 'message' => 'Todas as sessões foram encerradas.'], JSON_UNESCAPED_UNICODE);
-    exit;
+    json_response(['ok' => true, 'message' => 'Todas as sessões foram encerradas.']);
 }
 
 // 0.05 /api/planning/capacity e /api/planning/overhead
@@ -452,10 +417,7 @@ if ($ep_clean === 'planning/capacity' && $method === 'POST') {
     if (!isset($cap_map[$m_key]) || !is_array($cap_map[$m_key])) $cap_map[$m_key] = [];
     if ($pid_cap !== '') $cap_map[$m_key][$pid_cap] = $avail_min;
     dre_kv_set('planning_capacities_map', $cap_map);
-    http_response_code(200);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode(['ok' => true, 'month' => $m_key, 'professional_id' => $pid_cap, 'available_minutes' => $avail_min, 'message' => 'Capacidade mensal registrada com sucesso.'], JSON_UNESCAPED_UNICODE);
-    exit;
+    json_response(['ok' => true, 'month' => $m_key, 'professional_id' => $pid_cap, 'available_minutes' => $avail_min, 'message' => 'Capacidade mensal registrada com sucesso.']);
 }
 
 if ($ep_clean === 'planning/overhead' && $method === 'POST') {
@@ -475,10 +437,7 @@ if ($ep_clean === 'planning/overhead' && $method === 'POST') {
     ];
     array_unshift($pools_all, $new_pool);
     dre_collection_save_all('planning_overhead_pools', $pools_all);
-    http_response_code(200);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode(['ok' => true, 'pool' => $new_pool, 'message' => 'Despesa indireta adicionada ao rateio.'], JSON_UNESCAPED_UNICODE);
-    exit;
+    json_response(['ok' => true, 'pool' => $new_pool, 'message' => 'Despesa indireta adicionada ao rateio.']);
 }
 
 // 0.06 /api/management/targets e /api/management/contracts/{id}/specialty
@@ -491,10 +450,7 @@ if ($ep_clean === 'management/targets' && $method === 'POST') {
     if (!is_array($targets_map)) $targets_map = [];
     $targets_map[$m_key] = $rev_cents;
     dre_kv_set('management_targets_map', $targets_map);
-    http_response_code(200);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode(['ok' => true, 'month' => $m_key, 'revenue_cents' => $rev_cents, 'message' => 'Meta financeira atualizada.'], JSON_UNESCAPED_UNICODE);
-    exit;
+    json_response(['ok' => true, 'month' => $m_key, 'revenue_cents' => $rev_cents, 'message' => 'Meta financeira atualizada.']);
 }
 
 if (preg_match('#^management/contracts/([^/]+)/specialty$#', $ep_clean, $m_sp) && $method === 'POST') {
@@ -509,10 +465,7 @@ if (preg_match('#^management/contracts/([^/]+)/specialty$#', $ep_clean, $m_sp) &
         $specs_map[$ct_id] = $spec;
     }
     dre_kv_set('management_specialties_map', $specs_map);
-    http_response_code(200);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode(['ok' => true, 'contract_id' => $ct_id, 'specialty' => $spec, 'message' => 'Especialidade vinculada ao contrato.'], JSON_UNESCAPED_UNICODE);
-    exit;
+    json_response(['ok' => true, 'contract_id' => $ct_id, 'specialty' => $spec, 'message' => 'Especialidade vinculada ao contrato.']);
 }
 
 if (in_array($ep_clean, ['commercial/stage-report', 'management/overview', 'productivity/logs']) 
@@ -522,10 +475,7 @@ if (in_array($ep_clean, ['commercial/stage-report', 'management/overview', 'prod
         $input = $get_request_json();
         dre_kv_set($ep_clean, $input);
     }
-    http_response_code(200);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode(['ok' => true, 'message' => 'Meta financeira atualizada.'], JSON_UNESCAPED_UNICODE);
-    exit;
+    json_response(['ok' => true, 'message' => 'Meta financeira atualizada.']);
 }
 
 // 0. /api/login nativo
@@ -560,36 +510,24 @@ if ($ep_clean === 'login' && $method === 'POST' && !empty($body)) {
         $sess_token = dre_session_create($sess_user, 28800);
         dre_audit_add($sess_user['name'] ?? $in_email, 'Login no Sistema', $in_email);
 
-        http_response_code(200);
-        header('Content-Type: application/json; charset=utf-8');
-        echo json_encode(['token' => $sess_token, 'expires_in' => 28800]);
-        exit;
+        json_response(['token' => $sess_token, 'expires_in' => 28800], 200, 0);
     }
 
-    http_response_code(401);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode(['detail' => 'Credenciais inválidas'], JSON_UNESCAPED_UNICODE);
-    exit;
+    json_response(['detail' => 'Credenciais inválidas'], 401);
 }
 
 // 0.1 /api/me nativo
 if ($ep_clean === 'me' && $method === 'GET' && !empty($auth_bearer_token)) {
     if ($current_sess) {
-        http_response_code(200);
-        header('Content-Type: application/json; charset=utf-8');
-        echo json_encode([
+        json_response([
             'email' => $current_sess['email'],
             'name' => $current_sess['name'],
             'role' => $current_sess['role'],
             'office' => $current_sess['office'],
             'office_name' => $current_sess['office']
-        ], JSON_UNESCAPED_UNICODE);
-        exit;
+        ]);
     }
-    http_response_code(401);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode(['detail' => 'Sessão expirada ou inválida.'], JSON_UNESCAPED_UNICODE);
-    exit;
+    json_response(['detail' => 'Sessão expirada ou inválida.'], 401);
 }
 
 
@@ -623,9 +561,7 @@ if ($ep_clean === 'timestudio/auth/login' && $method === 'POST') {
         $role = $is_danielle ? 'admin' : ($is_dev ? 'support' : ($found_client['role'] ?? 'editor'));
         $token = dre_session_create(['email' => $in_email, 'name' => $name, 'role' => $role, 'office_name' => $office]);
 
-        http_response_code(200);
-        header('Content-Type: application/json; charset=utf-8');
-        echo json_encode([
+        json_response([
             'token' => $token,
             'is_admin_session' => true,
             'professional' => [
@@ -635,8 +571,7 @@ if ($ep_clean === 'timestudio/auth/login' && $method === 'POST') {
                 'office_id' => 'banca-juridica',
                 'office_name' => $office
             ]
-        ], JSON_UNESCAPED_UNICODE);
-        exit;
+        ]);
     }
 }
 
@@ -645,9 +580,7 @@ if ($ep_clean === 'timestudio/auth/sso' && $method === 'POST') {
     $sso_email = $current_sess['email'] ?? 'admin@vendamaistech.com.br';
     $sso_name = $current_sess['name'] ?? 'Suporte Técnico Venda+ Tech';
     $sso_office = $current_sess['office'] ?? 'Suporte Técnico Venda+ Tech';
-    http_response_code(200);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode([
+    json_response([
         'token' => $auth_bearer_token ?: dre_session_create(['email' => $sso_email, 'name' => $sso_name, 'role' => 'admin', 'office_name' => $sso_office]),
         'is_admin_session' => true,
         'professional' => [
@@ -657,8 +590,7 @@ if ($ep_clean === 'timestudio/auth/sso' && $method === 'POST') {
             'office_id' => 'banca-juridica',
             'office_name' => $sso_office
         ]
-    ], JSON_UNESCAPED_UNICODE);
-    exit;
+    ]);
 }
 
 // 3. /api/timestudio/me Nativo
@@ -704,9 +636,7 @@ if ($ep_clean === 'timestudio/me') {
         }
     }
     $resolved_id = $matched_pro['id'] ?? ($sess_email !== '' ? ('em_' . md5($sess_email)) : 'pro-01');
-    http_response_code(200);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode([
+    json_response([
         'is_admin' => (($current_sess['role'] ?? '') === 'admin'),
         'professional' => [
             'id' => $resolved_id,
@@ -718,8 +648,7 @@ if ($ep_clean === 'timestudio/me') {
         ],
         'contracts' => $contracts,
         'activity_types' => $custom_activities
-    ], JSON_UNESCAPED_UNICODE);
-    exit;
+    ]);
 }
 
 // 3.1 POST /api/timestudio/stages e GET/POST /api/timestudio/activities (Cadastro rápido sincronizado)
@@ -729,10 +658,7 @@ if ($ep_clean === 'timestudio/stages' && $method === 'POST') {
     $name = trim((string)($input['stage_name'] ?? ($input['name'] ?? '')));
     $planned = max(0.0, floatval($input['planned_hours'] ?? 0));
     if ($cid === '' || $name === '') {
-        http_response_code(422);
-        header('Content-Type: application/json; charset=utf-8');
-        echo json_encode(['detail' => 'Informe o contrato e o nome da etapa processual.'], JSON_UNESCAPED_UNICODE);
-        exit;
+        json_response(['detail' => 'Informe o contrato e o nome da etapa processual.'], 422);
     }
     $stages = dre_collection_get_all('contract_stages');
     $ct_count = 0;
@@ -750,44 +676,29 @@ if ($ep_clean === 'timestudio/stages' && $method === 'POST') {
     ];
     $stages[] = $new_st;
     dre_collection_save_all('contract_stages', $stages);
-    http_response_code(201);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode($new_st, JSON_UNESCAPED_UNICODE);
-    exit;
+    json_response($new_st, 201);
 }
 
 if ($ep_clean === 'timestudio/activities' && $method === 'GET') {
-    http_response_code(200);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode(dre_collection_get_all('activity_types'), JSON_UNESCAPED_UNICODE);
-    exit;
+    json_response(dre_collection_get_all('activity_types'));
 }
 
 if ($ep_clean === 'timestudio/activities' && $method === 'POST') {
     $input = $get_request_json();
     $name = trim((string)($input['name'] ?? ''));
     if ($name === '') {
-        http_response_code(422);
-        header('Content-Type: application/json; charset=utf-8');
-        echo json_encode(['detail' => 'Informe o nome do tipo de atividade.'], JSON_UNESCAPED_UNICODE);
-        exit;
+        json_response(['detail' => 'Informe o nome do tipo de atividade.'], 422);
     }
     $acts = dre_collection_get_all('activity_types');
     foreach ($acts as $a) {
         if (strcasecmp(trim((string)($a['name'] ?? '')), $name) === 0) {
-            http_response_code(200);
-            header('Content-Type: application/json; charset=utf-8');
-            echo json_encode($a, JSON_UNESCAPED_UNICODE);
-            exit;
+            json_response($a);
         }
     }
     $new_act = ['id' => 'act-' . uniqid(), 'name' => $name, 'created_at' => date('Y-m-d H:i:s')];
     $acts[] = $new_act;
     dre_collection_save_all('activity_types', $acts);
-    http_response_code(201);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode($new_act, JSON_UNESCAPED_UNICODE);
-    exit;
+    json_response($new_act, 201);
 }
 
 // 4. /api/timestudio/entries Nativo
@@ -807,10 +718,7 @@ if ($ep_clean === 'timestudio/entries') {
             'description' => $wl['description'] ?? ''
         ];
     }
-    http_response_code(200);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode($entries_out, JSON_UNESCAPED_UNICODE);
-    exit;
+    json_response($entries_out);
 }
 
 // 5. /api/timestudio/entries/sync Nativo
@@ -842,10 +750,7 @@ if ($ep_clean === 'timestudio/entries/sync' && $method === 'POST') {
         }
         dre_collection_save_all('worklogs', $cur_logs);
     }
-    http_response_code(200);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode(['synced' => $synced, 'count' => count($synced)], JSON_UNESCAPED_UNICODE);
-    exit;
+    json_response(['synced' => $synced, 'count' => count($synced)]);
 }
 
 // 6. Conciliação Bancária Nativa (/api/bank/import, /api/bank/rows, /api/bank/suggestions, /api/bank/match)
@@ -874,32 +779,20 @@ if ($ep_clean === 'bank/import' && $method === 'POST') {
         }
         dre_collection_save_all('bank_statements', $stmts);
     }
-    http_response_code(200);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode(['inserted' => max(0, $inserted), 'duplicates_skipped' => 0], JSON_UNESCAPED_UNICODE);
-    exit;
+    json_response(['inserted' => max(0, $inserted), 'duplicates_skipped' => 0]);
 }
 
 if ($ep_clean === 'bank/rows' && $method === 'GET') {
-    http_response_code(200);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode(dre_collection_get_all('bank_statements'), JSON_UNESCAPED_UNICODE);
-    exit;
+    json_response(dre_collection_get_all('bank_statements'));
 }
 
 if ($ep_clean === 'bank/suggestions' && $method === 'GET') {
-    http_response_code(200);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode([], JSON_UNESCAPED_UNICODE);
-    exit;
+    json_response([]);
 }
 
 // 7. /api/bank/match Nativo
 if ($ep_clean === 'bank/match' && $method === 'POST') {
-    http_response_code(200);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode(['ok' => true, 'message' => 'Movimento conciliado com sucesso.'], JSON_UNESCAPED_UNICODE);
-    exit;
+    json_response(['ok' => true, 'message' => 'Movimento conciliado com sucesso.']);
 }
 
 // 8. /api/governance/export/entries.csv Nativo
@@ -939,17 +832,11 @@ if ($ep_clean === 'logout' && $method === 'POST') {
     if (!empty($auth_bearer_token)) {
         dre_session_delete($auth_bearer_token);
     }
-    http_response_code(200);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode(['ok' => true]);
-    exit;
+    json_response(['ok' => true], 200, 0);
 }
 
 if ($ep_clean === 'finance/close' && $method === 'POST') {
-    http_response_code(200);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode(['ok' => true, 'closed' => true, 'message' => 'Mês encerrado com sucesso.'], JSON_UNESCAPED_UNICODE);
-    exit;
+    json_response(['ok' => true, 'closed' => true, 'message' => 'Mês encerrado com sucesso.']);
 }
 
 if ($ep_clean === 'timestudio/approvals' || strpos($ep_clean, 'timestudio/approvals') === 0) {
@@ -996,10 +883,7 @@ if ($ep_clean === 'timestudio/approvals' || strpos($ep_clean, 'timestudio/approv
         $cmp = strcmp($b['work_date'], $a['work_date']);
         return $cmp !== 0 ? $cmp : strcmp($b['created_at'], $a['created_at']);
     });
-    http_response_code(200);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode($out_logs, JSON_UNESCAPED_UNICODE);
-    exit;
+    json_response($out_logs);
 }
 
 // 0.7 /api/timestudio/heartbeat e /api/timestudio/live (Monitoramento de Timer em Tempo Real)
@@ -1088,10 +972,7 @@ if ($ep_clean === 'timestudio/heartbeat' && $method === 'POST') {
     }
     dre_collection_save_all('active_timers', $clean_timers);
 
-    http_response_code(200);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode(['ok' => true, 'server_now_ms' => $server_now_ms, 'timer' => $record], JSON_UNESCAPED_UNICODE);
-    exit;
+    json_response(['ok' => true, 'server_now_ms' => $server_now_ms, 'timer' => $record]);
 }
 
 if ($ep_clean === 'timestudio/live' && $method === 'GET') {
@@ -1176,13 +1057,10 @@ if ($ep_clean === 'timestudio/live' && $method === 'GET') {
         return ($b['updated_at_ms'] ?? 0) <=> ($a['updated_at_ms'] ?? 0);
     });
 
-    http_response_code(200);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode([
+    json_response([
         'server_now_ms' => $server_now_ms,
         'timers' => $merged,
-    ], JSON_UNESCAPED_UNICODE);
-    exit;
+    ]);
 }
 
 // ==========================================
@@ -1250,19 +1128,14 @@ if ($ep_clean === 'timestudio/invites' && $method === 'POST') {
     $new_invite['email_error'] = $mail_res['error'];
     $new_invite['email_status'] = $mail_res['sent'] ? 'sent' : 'manual_required';
 
-    http_response_code(201);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode($new_invite, JSON_UNESCAPED_UNICODE);
-    exit;
+    json_response($new_invite, 201);
 }
 
 // 1.1 GET/POST /api/timestudio/mail-config (Token Resend ou SMTP pelo Painel)
 if ($ep_clean === 'timestudio/mail-config' && $method === 'GET') {
     $saved_mail_list = dre_collection_get_all('mail_settings');
     $s = is_array($saved_mail_list[0] ?? null) ? $saved_mail_list[0] : [];
-    http_response_code(200);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode([
+    json_response([
         'has_resend' => !empty($s['resend_api_key']),
         'resend_hint' => !empty($s['resend_api_key']) ? (substr($s['resend_api_key'], 0, 5) . '...' . substr($s['resend_api_key'], -4)) : '',
         'smtp_host' => $s['smtp_host'] ?? '',
@@ -1271,8 +1144,7 @@ if ($ep_clean === 'timestudio/mail-config' && $method === 'GET') {
         'has_smtp_pass' => !empty($s['smtp_pass']),
         'from_email' => $s['from_email'] ?? '',
         'from_name' => $s['from_name'] ?? 'DRE Jurídico',
-    ], JSON_UNESCAPED_UNICODE);
-    exit;
+    ]);
 }
 if ($ep_clean === 'timestudio/mail-config' && $method === 'POST') {
     $input = $get_request_json();
@@ -1291,10 +1163,7 @@ if ($ep_clean === 'timestudio/mail-config' && $method === 'POST') {
     ];
     if (!empty($input['clear_resend'])) $rec['resend_api_key'] = '';
     dre_collection_save_all('mail_settings', [$rec]);
-    http_response_code(200);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode(['ok' => true, 'has_resend' => !empty($rec['resend_api_key']), 'has_smtp' => (!empty($rec['smtp_host']) && !empty($rec['smtp_user']))], JSON_UNESCAPED_UNICODE);
-    exit;
+    json_response(['ok' => true, 'has_resend' => !empty($rec['resend_api_key']), 'has_smtp' => (!empty($rec['smtp_host']) && !empty($rec['smtp_user']))]);
 }
 
 // 1.2 GET /api/timestudio/invite/verify e POST /api/timestudio/invite/accept
@@ -1306,31 +1175,19 @@ if ($ep_clean === 'timestudio/invite/verify' && $method === 'GET') {
         if (($inv['token'] ?? '') === $tok && $tok !== '') { $found = $inv; break; }
     }
     if (!$found) {
-        http_response_code(404);
-        header('Content-Type: application/json; charset=utf-8');
-        echo json_encode(['detail' => 'Convite não encontrado.'], JSON_UNESCAPED_UNICODE);
-        exit;
+        json_response(['detail' => 'Convite não encontrado.'], 404);
     }
     if (($found['status'] ?? '') === 'USADO') {
-        http_response_code(410);
-        header('Content-Type: application/json; charset=utf-8');
-        echo json_encode(['detail' => 'Este convite já foi utilizado.'], JSON_UNESCAPED_UNICODE);
-        exit;
+        json_response(['detail' => 'Este convite já foi utilizado.'], 410);
     }
     if (!empty($found['expires_at']) && strtotime($found['expires_at']) < time()) {
-        http_response_code(410);
-        header('Content-Type: application/json; charset=utf-8');
-        echo json_encode(['detail' => 'Este convite expirou. Solicite um novo link.'], JSON_UNESCAPED_UNICODE);
-        exit;
+        json_response(['detail' => 'Este convite expirou. Solicite um novo link.'], 410);
     }
-    http_response_code(200);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode([
+    json_response([
         'professional_name' => $found['professional_name'] ?? 'Advogado(a)',
         'office_name' => 'Banca Jurídica · DRE Jurídico',
         'email' => $found['email'] ?? ''
-    ], JSON_UNESCAPED_UNICODE);
-    exit;
+    ]);
 }
 
 if ($ep_clean === 'timestudio/invite/accept' && $method === 'POST') {
@@ -1338,10 +1195,7 @@ if ($ep_clean === 'timestudio/invite/accept' && $method === 'POST') {
     $tok = trim((string)($input['token'] ?? ''));
     $pwd = (string)($input['password'] ?? '');
     if (strlen($pwd) < 6) {
-        http_response_code(422);
-        header('Content-Type: application/json; charset=utf-8');
-        echo json_encode(['detail' => 'A senha deve ter no mínimo 6 caracteres.'], JSON_UNESCAPED_UNICODE);
-        exit;
+        json_response(['detail' => 'A senha deve ter no mínimo 6 caracteres.'], 422);
     }
     $invites = dre_collection_get_all('timestudio_invites');
     $idx = -1;
@@ -1349,10 +1203,7 @@ if ($ep_clean === 'timestudio/invite/accept' && $method === 'POST') {
         if (($inv['token'] ?? '') === $tok && $tok !== '') { $idx = $i; break; }
     }
     if ($idx < 0 || ($invites[$idx]['status'] ?? '') === 'USADO' || (!empty($invites[$idx]['expires_at']) && strtotime($invites[$idx]['expires_at']) < time())) {
-        http_response_code(400);
-        header('Content-Type: application/json; charset=utf-8');
-        echo json_encode(['detail' => 'Convite inválido, já utilizado ou expirado.'], JSON_UNESCAPED_UNICODE);
-        exit;
+        json_response(['detail' => 'Convite inválido, já utilizado ou expirado.'], 400);
     }
     $inv = $invites[$idx];
     $u = dre_user_upsert([
@@ -1364,10 +1215,7 @@ if ($ep_clean === 'timestudio/invite/accept' && $method === 'POST') {
         'title' => 'Associado(a)',
     ]);
     if (!$u) {
-        http_response_code(500);
-        header('Content-Type: application/json; charset=utf-8');
-        echo json_encode(['detail' => 'Erro ao criar usuário do associado.'], JSON_UNESCAPED_UNICODE);
-        exit;
+        json_response(['detail' => 'Erro ao criar usuário do associado.'], 500);
     }
     $sess_token = dre_session_create($u, 28800);
     // Vincula o e-mail do convite ao cadastro oficial do profissional para evitar duplicidade
@@ -1388,9 +1236,7 @@ if ($ep_clean === 'timestudio/invite/accept' && $method === 'POST') {
     $invites[$idx]['status'] = 'USADO';
     $invites[$idx]['used_at'] = date('Y-m-d H:i:s');
     dre_collection_save_all('timestudio_invites', $invites);
-    http_response_code(200);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode([
+    json_response([
         'token' => $sess_token,
         'professional' => [
             'id' => $inv['professional_id'] ?? $u['id'],
@@ -1398,8 +1244,7 @@ if ($ep_clean === 'timestudio/invite/accept' && $method === 'POST') {
             'email' => $u['email'],
             'role' => $u['role']
         ]
-    ], JSON_UNESCAPED_UNICODE);
-    exit;
+    ]);
 }
 
 // 2. GET /api/timestudio/invites (Listar Convites Enviados ao Time)
@@ -1419,10 +1264,7 @@ if ($ep_clean === 'timestudio/invites' && $method === 'GET') {
             $clean_invites[] = $inv;
         }
     }
-    http_response_code(200);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode($clean_invites, JSON_UNESCAPED_UNICODE);
-    exit;
+    json_response($clean_invites);
 }
 
 // 2.1 DELETE /api/timestudio/invites/{id} (Revogar e Excluir Convite)
@@ -1436,10 +1278,7 @@ if (preg_match('#^timestudio/invites/([^/]+)$#', $ep_clean, $m) && $method === '
         }
     }
     dre_collection_save_all('timestudio_invites', $filtered);
-    http_response_code(200);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode(['ok' => true, 'deleted_id' => $inv_id], JSON_UNESCAPED_UNICODE);
-    exit;
+    json_response(['ok' => true, 'deleted_id' => $inv_id]);
 }
 
 // 3. POST /api/productivity/professionals (Cadastrar Profissional no Time)
@@ -1463,19 +1302,13 @@ if ($ep_clean === 'productivity/professionals' && $method === 'POST') {
     $pros[] = $new_pro;
     dre_collection_save_all('professionals', $pros);
 
-    http_response_code(201);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode($new_pro, JSON_UNESCAPED_UNICODE);
-    exit;
+    json_response($new_pro, 201);
 }
 
 // 4. GET /api/productivity/professionals
 if ($ep_clean === 'productivity/professionals' && $method === 'GET') {
     $pros = $get_pros_roster();
-    http_response_code(200);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode($pros, JSON_UNESCAPED_UNICODE);
-    exit;
+    json_response($pros);
 }
 
 // 5. POST /api/productivity/worklogs (Gravar Apontamento de Horas do Time)
@@ -1508,19 +1341,13 @@ if ($ep_clean === 'productivity/worklogs' && $method === 'POST') {
     array_unshift($logs, $new_log);
     dre_collection_save_all('worklogs', $logs);
 
-    http_response_code(201);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode($new_log, JSON_UNESCAPED_UNICODE);
-    exit;
+    json_response($new_log, 201);
 }
 
 // 6. GET /api/productivity/worklogs
 if ($ep_clean === 'productivity/worklogs' && $method === 'GET') {
     $logs = dre_collection_get_all('worklogs');
-    http_response_code(200);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode(array_values($logs), JSON_UNESCAPED_UNICODE);
-    exit;
+    json_response(array_values($logs));
 }
 
 if ($ep_clean === 'areas') {
@@ -1539,10 +1366,7 @@ if ($ep_clean === 'areas') {
                 dre_collection_save_all('custom_areas', $custom_areas);
             }
         }
-        http_response_code(200);
-        header('Content-Type: application/json; charset=utf-8');
-        echo json_encode(['ok' => true, 'name' => $name], JSON_UNESCAPED_UNICODE);
-        exit;
+        json_response(['ok' => true, 'name' => $name]);
     }
 
     $default_areas = [
@@ -1560,10 +1384,7 @@ if ($ep_clean === 'areas') {
         ['name' => 'Outros', 'is_custom' => false]
     ];
     $merged = array_merge($default_areas, $custom_areas);
-    http_response_code(200);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode($merged, JSON_UNESCAPED_UNICODE);
-    exit;
+    json_response($merged);
 }
 
 // Função auxiliar para consolidar totais dinâmicos de lançamentos
@@ -1618,10 +1439,7 @@ if ($ep_clean === 'financial-report') {
         ],
         'aviso' => 'Demonstrativo gerencial de valores classificados.'
     ];
-    http_response_code(200);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode($fin_rep, JSON_UNESCAPED_UNICODE);
-    exit;
+    json_response($fin_rep);
 }
 
 if ($ep_clean === 'summary') {
@@ -1634,10 +1452,7 @@ if ($ep_clean === 'summary') {
         'resultado' => $t['resultado'],
         'margem' => $t['margem']
     ];
-    http_response_code(200);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode($sum_data, JSON_UNESCAPED_UNICODE);
-    exit;
+    json_response($sum_data);
 }
 
 if ($ep_clean === 'executive') {
@@ -1670,10 +1485,7 @@ if ($ep_clean === 'executive') {
             ]
         ]
     ];
-    http_response_code(200);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode($exec_data, JSON_UNESCAPED_UNICODE);
-    exit;
+    json_response($exec_data);
 }
 
 if ($ep_clean === 'dre-groups' && ($http_code !== 200 || $http_code === 429 || $http_code === 503 || empty($response) || strpos($auth_bearer_token, 'dre_local_') === 0)) {
@@ -1683,10 +1495,7 @@ if ($ep_clean === 'dre-groups' && ($http_code !== 200 || $http_code === 429 || $
         readfile($dg_file);
         exit;
     }
-    http_response_code(200);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode([], JSON_UNESCAPED_UNICODE);
-    exit;
+    json_response([]);
 }
 
 if ($ep_clean === 'operation-natures' && ($http_code !== 200 || $http_code === 429 || $http_code === 503 || empty($response) || strpos($auth_bearer_token, 'dre_local_') === 0)) {
@@ -1696,10 +1505,7 @@ if ($ep_clean === 'operation-natures' && ($http_code !== 200 || $http_code === 4
         readfile($nat_file);
         exit;
     }
-    http_response_code(200);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode([], JSON_UNESCAPED_UNICODE);
-    exit;
+    json_response([]);
 }
 
 // ==========================================
@@ -1733,10 +1539,7 @@ if (strpos($ep_clean, 'entries/') === 0 && $method === 'DELETE') {
         }
         dre_collection_save_all('entries', $filtered);
     }
-    http_response_code(200);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode(['ok' => true, 'deleted_id' => $del_id, 'message' => 'Lançamento excluído com sucesso.'], JSON_UNESCAPED_UNICODE);
-    exit;
+    json_response(['ok' => true, 'deleted_id' => $del_id, 'message' => 'Lançamento excluído com sucesso.']);
 }
 
 // 2. POST /api/entries (Criar Lançamento)
@@ -1759,10 +1562,7 @@ if ($ep_clean === 'entries' && $method === 'POST') {
         ];
         array_unshift($cur_entries, $new_entry);
         dre_collection_save_all('entries', $cur_entries);
-        http_response_code(201);
-        header('Content-Type: application/json; charset=utf-8');
-        echo json_encode($new_entry, JSON_UNESCAPED_UNICODE);
-        exit;
+        json_response($new_entry, 201);
     }
 }
 
@@ -1791,20 +1591,14 @@ if (strpos($ep_clean, 'entries/') === 0 && ($method === 'PUT' || $method === 'PO
             $cur_entries[] = $input;
         }
         dre_collection_save_all('entries', $cur_entries);
-        http_response_code(200);
-        header('Content-Type: application/json; charset=utf-8');
-        echo json_encode(['ok' => true, 'id' => $update_id, 'message' => 'Lançamento atualizado com sucesso.'], JSON_UNESCAPED_UNICODE);
-        exit;
+        json_response(['ok' => true, 'id' => $update_id, 'message' => 'Lançamento atualizado com sucesso.']);
     }
 }
 
 // 4. GET /api/entries (Consolidado com filtro de excluídos)
 if ($ep_clean === 'entries' && $method === 'GET') {
     if ($is_purged) {
-        http_response_code(200);
-        header('Content-Type: application/json; charset=utf-8');
-        echo json_encode([], JSON_UNESCAPED_UNICODE);
-        exit;
+        json_response([]);
     }
     $del_list = $get_deleted_ids();
     $raw_list = dre_collection_get_all('entries');
@@ -1813,10 +1607,7 @@ if ($ep_clean === 'entries' && $method === 'GET') {
         if (!empty($entry['id']) && in_array((string)$entry['id'], $del_list)) continue;
         $filtered_out[] = $entry;
     }
-    http_response_code(200);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode($filtered_out, JSON_UNESCAPED_UNICODE);
-    exit;
+    json_response($filtered_out);
 }
 
 // 4.1 PUT /api/operation-natures/{id} (Atualizar Natureza)
@@ -1836,10 +1627,7 @@ if (strpos($ep_clean, 'operation-natures/') === 0 && ($method === 'PUT' || $meth
         }
         @file_put_contents($nat_file, json_encode($nats, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
     }
-    http_response_code(200);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode(['ok' => true, 'id' => $nat_id, 'message' => 'Natureza atualizada com sucesso.'], JSON_UNESCAPED_UNICODE);
-    exit;
+    json_response(['ok' => true, 'id' => $nat_id, 'message' => 'Natureza atualizada com sucesso.']);
 }
 
 // 4.2 POST /api/operation-natures/{id}/toggle-active (Ativar/Inativar Natureza)
@@ -1857,10 +1645,7 @@ if (strpos($ep_clean, 'operation-natures/') === 0 && strpos($ep_clean, '/toggle-
         }
         @file_put_contents($nat_file, json_encode($nats, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
     }
-    http_response_code(200);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode(['ok' => true, 'id' => $nat_id], JSON_UNESCAPED_UNICODE);
-    exit;
+    json_response(['ok' => true, 'id' => $nat_id]);
 }
 
 // 4.3 PUT /api/operation-subcategories/{id} (Atualizar Subcategoria)
@@ -1882,10 +1667,7 @@ if (strpos($ep_clean, 'operation-subcategories/') === 0 && ($method === 'PUT' ||
         }
         @file_put_contents($nat_file, json_encode($nats, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
     }
-    http_response_code(200);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode(['ok' => true, 'id' => $sub_id, 'message' => 'Subcategoria atualizada com sucesso.'], JSON_UNESCAPED_UNICODE);
-    exit;
+    json_response(['ok' => true, 'id' => $sub_id, 'message' => 'Subcategoria atualizada com sucesso.']);
 }
 
 // 4.4 PUT /api/productivity/professionals/{id} (Atualizar Profissional)
@@ -1903,10 +1685,7 @@ if (strpos($ep_clean, 'productivity/professionals/') === 0 && ($method === 'PUT'
         }
     }
     dre_collection_save_all('professionals', $pros);
-    http_response_code(200);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode(['ok' => true, 'id' => $pro_id, 'message' => 'Profissional atualizado com sucesso.'], JSON_UNESCAPED_UNICODE);
-    exit;
+    json_response(['ok' => true, 'id' => $pro_id, 'message' => 'Profissional atualizado com sucesso.']);
 }
 
 // 5. DELETE /api/operation-natures/{id}
@@ -1923,10 +1702,7 @@ if (strpos($ep_clean, 'operation-natures/') === 0 && $method === 'DELETE') {
         }
         @file_put_contents($nat_file, json_encode($nats, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
     }
-    http_response_code(200);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode(['ok' => true, 'id' => $nat_id, 'message' => 'Natureza inativada com sucesso.'], JSON_UNESCAPED_UNICODE);
-    exit;
+    json_response(['ok' => true, 'id' => $nat_id, 'message' => 'Natureza inativada com sucesso.']);
 }
 
 // 6. DELETE /api/operation-subcategories/{id}
@@ -1944,10 +1720,7 @@ if (strpos($ep_clean, 'operation-subcategories/') === 0 && $method === 'DELETE')
         }
         @file_put_contents($nat_file, json_encode($nats, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
     }
-    http_response_code(200);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode(['ok' => true, 'id' => $sub_id, 'message' => 'Subcategoria excluída com sucesso.'], JSON_UNESCAPED_UNICODE);
-    exit;
+    json_response(['ok' => true, 'id' => $sub_id, 'message' => 'Subcategoria excluída com sucesso.']);
 }
 
 // 7. DELETE /api/areas/{name}
@@ -1960,10 +1733,7 @@ if (strpos($ep_clean, 'areas/') === 0 && $method === 'DELETE') {
         }));
         dre_collection_save_all('custom_areas', $custom_areas);
     }
-    http_response_code(200);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode(['ok' => true, 'name' => $area_name], JSON_UNESCAPED_UNICODE);
-    exit;
+    json_response(['ok' => true, 'name' => $area_name]);
 }
 
 // 8. DELETE /api/productivity/worklogs/{id}
@@ -1974,10 +1744,7 @@ if (strpos($ep_clean, 'productivity/worklogs/') === 0 && $method === 'DELETE') {
         return (string)($w['id'] ?? '') !== $del_wl_id;
     }));
     dre_collection_save_all('worklogs', $logs_after);
-    http_response_code(200);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode(['ok' => true, 'deleted_id' => $del_wl_id, 'message' => 'Apontamento excluído com sucesso.'], JSON_UNESCAPED_UNICODE);
-    exit;
+    json_response(['ok' => true, 'deleted_id' => $del_wl_id, 'message' => 'Apontamento excluído com sucesso.']);
 }
 
 // 9. DELETE /api/productivity/professionals/{id}
@@ -1996,17 +1763,11 @@ if (strpos($ep_clean, 'productivity/professionals/') === 0 && $method === 'DELET
     }));
     dre_collection_save_all('active_timers', $timers_clean);
 
-    http_response_code(200);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode(['ok' => true, 'message' => 'Profissional excluído.'], JSON_UNESCAPED_UNICODE);
-    exit;
+    json_response(['ok' => true, 'message' => 'Profissional excluído.']);
 }
 
     if (!$is_purged && $method === 'GET' && $ep_clean === 'entries' && ($http_code !== 200 || trim($response) === '[]' || empty($response))) {
-        http_response_code(200);
-        header('Content-Type: application/json; charset=utf-8');
-        echo json_encode($demo_entries, JSON_UNESCAPED_UNICODE);
-        exit;
+        json_response($demo_entries);
     }
         // ==========================================
     // 1. GESTÃO PERSISTENTE DE CLIENTES (CUSTOMERS)
@@ -2030,16 +1791,10 @@ if (strpos($ep_clean, 'productivity/professionals/') === 0 && $method === 'DELET
                 ];
                 array_unshift($cur_custs, $new_cust);
                 dre_collection_save_all('customers', $cur_custs);
-                http_response_code(201);
-                header('Content-Type: application/json; charset=utf-8');
-                echo json_encode($new_cust, JSON_UNESCAPED_UNICODE);
-                exit;
+                json_response($new_cust, 201);
             }
         }
-        http_response_code(200);
-        header('Content-Type: application/json; charset=utf-8');
-        echo json_encode($get_customers(), JSON_UNESCAPED_UNICODE);
-        exit;
+        json_response($get_customers());
     }
 
     // Edição e Exclusão de Clientes: /api/customers/{id}
@@ -2076,15 +1831,9 @@ if (strpos($ep_clean, 'productivity/professionals/') === 0 && $method === 'DELET
                         dre_collection_save_all('contracts', $cur_conts);
                     }
                 }
-                http_response_code(200);
-                header('Content-Type: application/json; charset=utf-8');
-                echo json_encode($updated_cust, JSON_UNESCAPED_UNICODE);
-                exit;
+                json_response($updated_cust);
             }
-            http_response_code(404);
-            header('Content-Type: application/json; charset=utf-8');
-            echo json_encode(['detail' => 'Cliente não encontrado'], JSON_UNESCAPED_UNICODE);
-            exit;
+            json_response(['detail' => 'Cliente não encontrado'], 404);
         }
 
         if ($method === 'DELETE' || ($method === 'POST' && isset($_GET['_method']) && $_GET['_method'] === 'DELETE')) {
@@ -2103,10 +1852,7 @@ if (strpos($ep_clean, 'productivity/professionals/') === 0 && $method === 'DELET
                 dre_collection_save_all('contracts', $new_conts);
             }
 
-            http_response_code(200);
-            header('Content-Type: application/json; charset=utf-8');
-            echo json_encode(['ok' => true, 'id' => $cust_id], JSON_UNESCAPED_UNICODE);
-            exit;
+            json_response(['ok' => true, 'id' => $cust_id]);
         }
     }
 
@@ -2159,10 +1905,7 @@ if (strpos($ep_clean, 'productivity/professionals/') === 0 && $method === 'DELET
         unset($cs_item);
         if ($found_in_cs) dre_collection_save_all('contract_stages', $custom_stages);
 
-        http_response_code(200);
-        header('Content-Type: application/json; charset=utf-8');
-        echo json_encode(['ok' => true, 'message' => 'Etapa atualizada com sucesso.'], JSON_UNESCAPED_UNICODE);
-        exit;
+        json_response(['ok' => true, 'message' => 'Etapa atualizada com sucesso.']);
     }
 
     // Atualização de especialidade de contrato: POST /api/management/contracts/{id}/specialty
@@ -2180,10 +1923,7 @@ if (strpos($ep_clean, 'productivity/professionals/') === 0 && $method === 'DELET
             }
         }
         dre_collection_save_all('contracts', $cur_contracts);
-        http_response_code(200);
-        header('Content-Type: application/json; charset=utf-8');
-        echo json_encode(['ok' => true, 'specialty' => $spec], JSON_UNESCAPED_UNICODE);
-        exit;
+        json_response(['ok' => true, 'specialty' => $spec]);
     }
 
     if ($ep_clean === 'contracts') {
@@ -2219,16 +1959,10 @@ if (strpos($ep_clean, 'productivity/professionals/') === 0 && $method === 'DELET
                 ];
                 array_unshift($cur_contracts, $new_contract);
                 dre_collection_save_all('contracts', $cur_contracts);
-                http_response_code(201);
-                header('Content-Type: application/json; charset=utf-8');
-                echo json_encode($new_contract, JSON_UNESCAPED_UNICODE);
-                exit;
+                json_response($new_contract, 201);
             }
         }
-        http_response_code(200);
-        header('Content-Type: application/json; charset=utf-8');
-        echo json_encode($get_contracts(), JSON_UNESCAPED_UNICODE);
-        exit;
+        json_response($get_contracts());
     }
 
     // Edição e Exclusão de Contratos: /api/contracts/{id}
@@ -2262,15 +1996,9 @@ if (strpos($ep_clean, 'productivity/professionals/') === 0 && $method === 'DELET
             }
             if ($updated_contract) {
                 dre_collection_save_all('contracts', $cur_contracts);
-                http_response_code(200);
-                header('Content-Type: application/json; charset=utf-8');
-                echo json_encode($updated_contract, JSON_UNESCAPED_UNICODE);
-                exit;
+                json_response($updated_contract);
             }
-            http_response_code(404);
-            header('Content-Type: application/json; charset=utf-8');
-            echo json_encode(['detail' => 'Contrato não encontrado'], JSON_UNESCAPED_UNICODE);
-            exit;
+            json_response(['detail' => 'Contrato não encontrado'], 404);
         }
 
         if ($method === 'DELETE' || ($method === 'POST' && isset($_GET['_method']) && $_GET['_method'] === 'DELETE')) {
@@ -2279,10 +2007,7 @@ if (strpos($ep_clean, 'productivity/professionals/') === 0 && $method === 'DELET
                 return $ct['id'] !== $ct_id;
             }));
             dre_collection_save_all('contracts', $new_contracts);
-            http_response_code(200);
-            header('Content-Type: application/json; charset=utf-8');
-            echo json_encode(['ok' => true, 'id' => $ct_id], JSON_UNESCAPED_UNICODE);
-            exit;
+            json_response(['ok' => true, 'id' => $ct_id]);
         }
     }
 
@@ -2307,16 +2032,10 @@ if (strpos($ep_clean, 'productivity/professionals/') === 0 && $method === 'DELET
                 ];
                 $cur_accs[] = $new_acc;
                 dre_collection_save_all('accounts', $cur_accs);
-                http_response_code(201);
-                header('Content-Type: application/json; charset=utf-8');
-                echo json_encode($new_acc, JSON_UNESCAPED_UNICODE);
-                exit;
+                json_response($new_acc, 201);
             }
         }
-        http_response_code(200);
-        header('Content-Type: application/json; charset=utf-8');
-        echo json_encode($get_accounts(), JSON_UNESCAPED_UNICODE);
-        exit;
+        json_response($get_accounts());
     }
 
     // Exclusão de Conta: /api/accounts/{id}
@@ -2327,10 +2046,7 @@ if (strpos($ep_clean, 'productivity/professionals/') === 0 && $method === 'DELET
             return $a['id'] !== $acc_id;
         }));
         dre_collection_save_all('accounts', $new_accs);
-        http_response_code(200);
-        header('Content-Type: application/json; charset=utf-8');
-        echo json_encode(['ok' => true, 'message' => 'Conta removida com sucesso.'], JSON_UNESCAPED_UNICODE);
-        exit;
+        json_response(['ok' => true, 'message' => 'Conta removida com sucesso.']);
     }
 
     // ==========================================
@@ -2353,10 +2069,7 @@ if (strpos($ep_clean, 'productivity/professionals/') === 0 && $method === 'DELET
             }
         }
         dre_collection_save_all('bills', $cur_bills);
-        http_response_code(200);
-        header('Content-Type: application/json; charset=utf-8');
-        echo json_encode(['ok' => true, 'message' => 'Título baixado com sucesso.'], JSON_UNESCAPED_UNICODE);
-        exit;
+        json_response(['ok' => true, 'message' => 'Título baixado com sucesso.']);
     }
 
     // Exclusão de Título: /api/bills/{id}
@@ -2367,10 +2080,7 @@ if (strpos($ep_clean, 'productivity/professionals/') === 0 && $method === 'DELET
             return $b['id'] !== $b_id;
         }));
         dre_collection_save_all('bills', $new_bills);
-        http_response_code(200);
-        header('Content-Type: application/json; charset=utf-8');
-        echo json_encode(['ok' => true, 'message' => 'Título removido com sucesso.'], JSON_UNESCAPED_UNICODE);
-        exit;
+        json_response(['ok' => true, 'message' => 'Título removido com sucesso.']);
     }
 
     if ($ep_clean === 'bills') {
@@ -2392,16 +2102,10 @@ if (strpos($ep_clean, 'productivity/professionals/') === 0 && $method === 'DELET
                 ];
                 array_unshift($cur_bills, $new_bill);
                 dre_collection_save_all('bills', $cur_bills);
-                http_response_code(201);
-                header('Content-Type: application/json; charset=utf-8');
-                echo json_encode($new_bill, JSON_UNESCAPED_UNICODE);
-                exit;
+                json_response($new_bill, 201);
             }
         }
-        http_response_code(200);
-        header('Content-Type: application/json; charset=utf-8');
-        echo json_encode($get_bills(), JSON_UNESCAPED_UNICODE);
-        exit;
+        json_response($get_bills());
     }
 
     // Fluxo de caixa por baixas: /api/cash-report, /api/reconciliation, /api/cash-movements
@@ -2416,17 +2120,11 @@ if (strpos($ep_clean, 'productivity/professionals/') === 0 && $method === 'DELET
             $meses[$ym]['receita'] += $val;
             $meses[$ym]['saldo_gerencial'] += $val;
         }
-        http_response_code(200);
-        header('Content-Type: application/json; charset=utf-8');
-        echo json_encode(['meses' => $meses, 'aviso' => 'Apuração baseada em baixas registradas na Hostinger.'], JSON_UNESCAPED_UNICODE);
-        exit;
+        json_response(['meses' => $meses, 'aviso' => 'Apuração baseada em baixas registradas na Hostinger.']);
     }
     if ($ep_clean === 'reconciliation') {
         $all_bills = $get_bills();
-        http_response_code(200);
-        header('Content-Type: application/json; charset=utf-8');
-        echo json_encode(['titles_checked' => count($all_bills), 'mismatches' => [], 'scope' => 'Base Hostinger Nativa'], JSON_UNESCAPED_UNICODE);
-        exit;
+        json_response(['titles_checked' => count($all_bills), 'mismatches' => [], 'scope' => 'Base Hostinger Nativa']);
     }
     if ($ep_clean === 'cash-movements') {
         $all_bills = $get_bills();
@@ -2435,10 +2133,7 @@ if (strpos($ep_clean, 'productivity/professionals/') === 0 && $method === 'DELET
             if (empty($b['settled_cents'])) continue;
             $movs[] = ['date' => $b['settled_at'] ?? $b['due_date'] ?? '', 'bill' => $b['description'] ?? '', 'account' => $b['account'] ?? '', 'cents' => (int)$b['settled_cents']];
         }
-        http_response_code(200);
-        header('Content-Type: application/json; charset=utf-8');
-        echo json_encode($movs, JSON_UNESCAPED_UNICODE);
-        exit;
+        json_response($movs);
     }
 
     // 2. Intercepta /api/dre/complete e retorna a DRE 100% sincronizada com os lançamentos
@@ -2576,10 +2271,7 @@ if (strpos($ep_clean, 'productivity/professionals/') === 0 && $method === 'DELET
             ]
         ];
 
-        http_response_code(200);
-        header('Content-Type: application/json; charset=utf-8');
-        echo json_encode($out_dre, JSON_UNESCAPED_UNICODE);
-        exit;
+        json_response($out_dre);
     }
 
     // 3. Intercepta /api/dre/items para o detalhamento da lista em cada linha da DRE
@@ -2627,14 +2319,11 @@ if (strpos($ep_clean, 'productivity/professionals/') === 0 && $method === 'DELET
         $total_items = 0;
         foreach ($items_out as $it) $total_items += $it['amount'];
 
-        http_response_code(200);
-        header('Content-Type: application/json; charset=utf-8');
-        echo json_encode([
+        json_response([
             'items' => $items_out,
             'count' => count($items_out),
             'total' => $total_items
-        ], JSON_UNESCAPED_UNICODE);
-        exit;
+        ]);
     }
 
     // 4. Intercepta /api/productivity (Horas, Custo & Rentabilidade)
@@ -2760,19 +2449,13 @@ if (strpos($ep_clean, 'productivity/professionals/') === 0 && $method === 'DELET
             'professionals' => $pros_out,
             'warnings' => []
         ];
-        http_response_code(200);
-        header('Content-Type: application/json; charset=utf-8');
-        echo json_encode($out_prod, JSON_UNESCAPED_UNICODE);
-        exit;
+        json_response($out_prod);
     }
 
     // 5. Intercepta /api/productivity/professionals
     if ($ep_clean === 'productivity/professionals') {
         $out_pros = dre_collection_get_all('professionals');
-        http_response_code(200);
-        header('Content-Type: application/json; charset=utf-8');
-        echo json_encode($out_pros, JSON_UNESCAPED_UNICODE);
-        exit;
+        json_response($out_pros);
     }
 
     // 6. Intercepta /api/productivity/stages (Inteligência por Etapa Processual)
@@ -2988,10 +2671,7 @@ if (strpos($ep_clean, 'productivity/professionals/') === 0 && $method === 'DELET
             'areas' => array_values($area_hours),
             'alerts' => []
         ];
-        http_response_code(200);
-        header('Content-Type: application/json; charset=utf-8');
-        echo json_encode($out_stages, JSON_UNESCAPED_UNICODE);
-        exit;
+        json_response($out_stages);
     }
 
     // 7. Intercepta /api/productivity/stages/benchmarks
@@ -3001,10 +2681,7 @@ if (strpos($ep_clean, 'productivity/professionals/') === 0 && $method === 'DELET
             'cohorts' => [],
             'limitations_note' => 'Benchmarks disponíveis conforme apontamentos forem registrados.'
         ];
-        http_response_code(200);
-        header('Content-Type: application/json; charset=utf-8');
-        echo json_encode($out_benchmarks, JSON_UNESCAPED_UNICODE);
-        exit;
+        json_response($out_benchmarks);
     }
 
     // 8. Intercepta /api/management (Metas & Faturamento)
@@ -3088,10 +2765,7 @@ if (strpos($ep_clean, 'productivity/professionals/') === 0 && $method === 'DELET
                 'condicionais_centavos' => 0
             ]
         ];
-        http_response_code(200);
-        header('Content-Type: application/json; charset=utf-8');
-        echo json_encode($out_mgmt, JSON_UNESCAPED_UNICODE);
-        exit;
+        json_response($out_mgmt);
     }
 
     // 9. Intercepta /api/planning (Planejamento de Capacidade & Pools de Custo)
@@ -3151,10 +2825,7 @@ if (strpos($ep_clean, 'productivity/professionals/') === 0 && $method === 'DELET
             'pools' => $pools_month,
             'warnings' => []
         ];
-        http_response_code(200);
-        header('Content-Type: application/json; charset=utf-8');
-        echo json_encode($out_plan, JSON_UNESCAPED_UNICODE);
-        exit;
+        json_response($out_plan);
     }
 
 // Define código HTTP e tipo de conteúdo
