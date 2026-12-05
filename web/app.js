@@ -4,60 +4,20 @@ let customers=[], contracts=[], accounts=[], bills=[];
 let billPage=0, bankRowsCache=[];
 if(token){try{localStorage.setItem('dre_token',token);}catch(e){}}
 const $=s=>document.querySelector(s), {money,esc,localIsoMonth,localIsoDate,formatHoursMinutes,sha256hex28}=window.DRE_CoreUtils, mobile=()=>matchMedia('(max-width:900px)').matches;
-// v2.8: apenas chave aleatoria + digest SHA-256 persistem durante a aba.
-// Nenhum valor, contrato, descricao ou payload financeiro vai ao sessionStorage.
-// A chave e vinculada ao token de sessao, operacao e digest do corpo.
-const pendingFinancialRequests = new Map();
-const IDEM_PREFIX28='dre_idem_v28_';
-function clearPendingFinancial28(){
-  pendingFinancialRequests.clear();
-  for(let i=sessionStorage.length-1;i>=0;i--){
-    const k=sessionStorage.key(i);if(k?.startsWith(IDEM_PREFIX28))sessionStorage.removeItem(k);
-  }
+// v2.8: cliente HTTP + proteção de idempotência delegados para modules/api-client.js
+const apiClient = window.DRE_ApiClient.createApiClient({
+  getToken: () => token,
+  getApiBase: () => window.DRE_API_BASE || '',
+  onUnauthorized: () => showLogin(),
+  sha256hex28: sha256hex28
+});
+function clearPendingFinancial28() {
+  apiClient.clearPendingFinancial28();
 }
-async function api(url,options={}){
-  const method=(options.method||'GET').toUpperCase();
-  const guarded=method==='POST'&&(url==='/entries'||url==='/bills'||/\/bills\/[^/]+\/settle$/.test(url)||url==='/bank/match'||url==='/finance/close');
-  let storageKey=null, idempotencyKey=null;
-  if(guarded){
-    // crypto.subtle requer contexto seguro (HTTPS ou localhost).
-    if(!globalThis.crypto?.subtle||!globalThis.crypto?.randomUUID)throw new Error('Operacoes financeiras exigem HTTPS ou localhost para recuperacao segura.');
-    const digest=await sha256hex28(token+'\n'+method+'\n'+url+'\n'+(options.body||''));
-    storageKey=IDEM_PREFIX28+digest;
-    idempotencyKey=sessionStorage.getItem(storageKey);
-    if(!idempotencyKey){idempotencyKey='pwa_'+crypto.randomUUID().replace(/-/g,'');sessionStorage.setItem(storageKey,idempotencyKey);}
-    pendingFinancialRequests.set(storageKey,idempotencyKey);
-    options={...options,headers:{...(options.headers||{}),'Idempotency-Key':options.headers?.['Idempotency-Key']||idempotencyKey}};
-  }
-  let response;
-  const apiBase = window.DRE_API_BASE || '';
-  try {response=await fetch(apiBase+'/api'+url,{...options,headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{}),...(options.headers||{})}})}
-  catch(error){throw new Error('Falha de conexao. Repita a mesma operacao com os mesmos dados, mesmo apos recarregar esta aba, para verificar o resultado.');}
-  // Falhas 5xx/502/504 sao indeterminadas: preservar chave para reenvio seguro.
-  if(!response.ok){
-    if(storageKey&&response.status>=400&&response.status<500){sessionStorage.removeItem(storageKey);pendingFinancialRequests.delete(storageKey);}
-    const j=await response.json().catch(()=>({}));
-    if(response.status===401 && url !== '/login') showLogin();
-    const defaultMsg = response.status === 401 ? 'E-mail ou senha incorretos. Verifique suas credenciais.' : (response.status === 429 ? 'Muitas tentativas. Aguarde alguns instantes.' : (response.status >= 500 ? 'Servidor temporariamente indisponível. Tente novamente em instantes.' : 'Falha na operação.'));
-    throw new Error(typeof j.detail==='string' && j.detail ? j.detail : defaultMsg);
-  }
-  if(storageKey){sessionStorage.removeItem(storageKey);pendingFinancialRequests.delete(storageKey);}
-  let rawText = '';
-  try {
-    rawText = await response.text();
-  } catch (textErr) {
-    rawText = '';
-  }
-  if (!rawText || !rawText.trim()) {
-    return {};
-  }
-  try {
-    return JSON.parse(rawText);
-  } catch (jsonErr) {
-    console.warn('Resposta não-JSON de ' + url + ':', rawText.slice(0, 100));
-    return {};
-  }
-}function showLogin(){token='';user=null;sessionStorage.removeItem('dre_token');try{localStorage.removeItem('dre_token');}catch(e){}clearPendingFinancial28();$('#login-layer').hidden=false;$('#login-layer').style.display='';$('#workspace').hidden=true;$('#workspace').style.display='none';document.body.classList.add('unauthenticated')}
+async function api(url, options = {}) {
+  return apiClient.api(url, options);
+}
+function showLogin(){token='';user=null;sessionStorage.removeItem('dre_token');try{localStorage.removeItem('dre_token');}catch(e){}clearPendingFinancial28();$('#login-layer').hidden=false;$('#login-layer').style.display='';$('#workspace').hidden=true;$('#workspace').style.display='none';document.body.classList.add('unauthenticated')}
 function canWrite(){
   if (!user) return true;
   return user.role !== 'viewer';
