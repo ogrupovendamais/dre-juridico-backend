@@ -3,18 +3,12 @@ let entries=[], token=sessionStorage.getItem('dre_token')||localStorage.getItem(
 let customers=[], contracts=[], accounts=[], bills=[];
 let billPage=0, bankRowsCache=[];
 if(token){try{localStorage.setItem('dre_token',token);}catch(e){}}
-const $=s=>document.querySelector(s), money=n=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(Number.isFinite(Number(n))?Number(n):0), esc=x=>x==null?'':String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]||c)), mobile=()=>matchMedia('(max-width:900px)').matches, localIsoMonth=(d=new Date())=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0'), localIsoDate=(d=new Date())=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
-const formatHoursMinutes=m=>{if(m==null||isNaN(m))return'0h 00min';const total=Math.round(Number(m));const isNeg=total<0;const abs=Math.abs(total);const h=Math.floor(abs/60);const min=abs%60;return`${isNeg?'-':''}${h}h ${String(min).padStart(2,'0')}min`;};
+const $=s=>document.querySelector(s), {money,esc,localIsoMonth,localIsoDate,formatHoursMinutes,sha256hex28}=window.DRE_CoreUtils, mobile=()=>matchMedia('(max-width:900px)').matches;
 // v2.8: apenas chave aleatoria + digest SHA-256 persistem durante a aba.
 // Nenhum valor, contrato, descricao ou payload financeiro vai ao sessionStorage.
 // A chave e vinculada ao token de sessao, operacao e digest do corpo.
 const pendingFinancialRequests = new Map();
 const IDEM_PREFIX28='dre_idem_v28_';
-async function sha256hex28(message){
-  const bytes=new TextEncoder().encode(message);
-  const digest=await crypto.subtle.digest('SHA-256',bytes);
-  return Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
-}
 function clearPendingFinancial28(){
   pendingFinancialRequests.clear();
   for(let i=sessionStorage.length-1;i>=0;i--){
@@ -95,7 +89,7 @@ function updateMode(){
 
   document.title = `${curOffice} · DRE Jurídico | Venda+ Tech`;
 }
-function totals(filterMonth){const selMonth=filterMonth!==undefined?filterMonth:($('#painel-month')?.value||'');const list=selMonth?entries.filter(e=>e.data&&e.data.startsWith(selMonth)):entries;const sum=t=>list.filter(e=>e.tipo===t).reduce((a,e)=>a+(Number(e.valor)||0),0);const receita=sum('receita'),custo=sum('custo'),despesa=sum('despesa'),patrimonial=sum('patrimonial');return {receita,custo,despesa,patrimonial,resultado:receita-custo-despesa,margem:receita>0?(receita-custo-despesa)/receita*100:null,count:list.length,month:selMonth}}
+function totals(filterMonth){const selMonth=filterMonth!==undefined?filterMonth:($('#painel-month')?.value||'');return window.DRE_CoreUtils.computeEntriesTotals(entries,selMonth);}
 function render(){
   updateMode();
   const t=totals();
