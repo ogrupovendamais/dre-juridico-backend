@@ -49,11 +49,11 @@ function copyCodeOnly(srcDir, destDir) {
     const full = path.join(srcDir, name);
     const st = fs.statSync(full);
     if (st.isDirectory()) {
-      if (name === 'lib') {
-        const libDest = path.join(destDir, 'lib');
-        fs.mkdirSync(libDest, { recursive: true });
-        for (const lf of fs.readdirSync(full)) {
-          if (lf.endsWith('.php')) fs.copyFileSync(path.join(full, lf), path.join(libDest, lf));
+      if (name === 'lib' || name === 'handlers') {
+        const subDest = path.join(destDir, name);
+        fs.mkdirSync(subDest, { recursive: true });
+        for (const sf of fs.readdirSync(full)) {
+          if (sf.endsWith('.php')) fs.copyFileSync(path.join(full, sf), path.join(subDest, sf));
         }
       }
       continue;
