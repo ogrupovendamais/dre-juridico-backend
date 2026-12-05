@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const timerCore = require('../../web/timestudio/modules/timer-core.js');
 const offlineQueue = require('../../web/timestudio/modules/offline-queue.js');
+const manualCalc = require('../../web/timestudio/modules/manual-calc.js');
 
 function makeMemoryStorage() {
   const map = new Map();
@@ -40,4 +41,13 @@ const q = offlineQueue.enqueueEntry(stg, { idempotency_key: 'k1', minutes: 15 })
 assert.equal(q.length, 1);
 assert.equal(JSON.parse(stg.getItem('timestudio_queue'))[0].idempotency_key, 'k1');
 
-console.log('OK: timestudio unit tests passed (4 suites)');
+// 5. manualCalc (formatMinutesHuman + computeManualMinutes)
+assert.equal(manualCalc.formatMinutesHuman(0), '0 min');
+assert.equal(manualCalc.formatMinutesHuman(45), '45 min');
+assert.equal(manualCalc.formatMinutesHuman(120), '2h 00min');
+assert.equal(manualCalc.formatMinutesHuman(135), '2h 15min');
+assert.equal(manualCalc.computeManualMinutes('09:00', '11:30', 30), 120);
+assert.equal(manualCalc.computeManualMinutes('23:30', '01:00', 0), 90);
+assert.equal(manualCalc.computeManualMinutes('10:00', '10:00', 0), null);
+
+console.log('OK: timestudio unit tests passed (5 suites)');

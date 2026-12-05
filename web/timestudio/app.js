@@ -422,30 +422,9 @@
     return st.accumulatedMs;
   }
 
-  function renderTimerUI() {
-    const st = getTimerState();
-    const display = $('#timer-display');
-    const badge = $('#timer-state-badge');
-    const btnStart = $('#btn-timer-start');
-    const btnPause = $('#btn-timer-pause');
-    const btnResume = $('#btn-timer-resume');
-    const btnStop = $('#btn-timer-stop');
+  function renderTimerMeta(st) {
     const selectContract = $('#timer-contract');
     const desc = $('#timer-desc');
-
-    if (display) {
-      display.textContent = formatTime(getElapsedMs(st));
-      display.className = 'timer-clock' + (st.state === 'running' ? ' running' : (st.state === 'paused' ? ' paused' : ''));
-    }
-    syncPipUI(st);
-
-    if (badge) {
-      badge.className = `timer-state-tag ${st.state}`;
-      if (st.state === 'stopped') badge.textContent = 'Pronto para iniciar';
-      else if (st.state === 'running') badge.textContent = '● Em andamento';
-      else if (st.state === 'paused') badge.textContent = '❚❚ Pausado';
-    }
-
     if (selectContract && st.contractId && selectContract.value !== st.contractId) {
       selectContract.value = st.contractId;
       populateStagesForContract(st.contractId, $('#timer-stage'));
@@ -461,35 +440,75 @@
     if (desc && st.description && desc.value !== st.description) {
       desc.value = st.description;
     }
+  }
 
-    // Buttons visibility
-    if (st.state === 'stopped') {
-      if (btnStart) btnStart.style.display = 'inline-flex';
-      if (btnPause) btnPause.style.display = 'none';
-      if (btnResume) btnResume.style.display = 'none';
-      if (btnStop) btnStop.style.display = 'none';
-      if (selectContract) selectContract.disabled = false;
-      if (selectStage) selectStage.disabled = false;
-      if (selectAct) selectAct.disabled = false;
-    } else if (st.state === 'running') {
-      if (btnStart) btnStart.style.display = 'none';
-      if (btnPause) btnPause.style.display = 'inline-flex';
-      if (btnResume) btnResume.style.display = 'none';
-      if (btnStop) btnStop.style.display = 'inline-flex';
-      if (selectContract) selectContract.disabled = true;
-      if (selectStage) selectStage.disabled = true;
-      if (selectAct) selectAct.disabled = true;
-    } else if (st.state === 'paused') {
-      if (btnStart) btnStart.style.display = 'none';
-      if (btnPause) btnPause.style.display = 'none';
-      if (btnResume) btnResume.style.display = 'inline-flex';
-      if (btnStop) btnStop.style.display = 'inline-flex';
-      if (selectContract) selectContract.disabled = true;
-      if (selectStage) selectStage.disabled = true;
-      if (selectAct) selectAct.disabled = true;
+  function renderTimerControls(st) {
+    const btnStart = $('#btn-timer-start');
+    const btnPause = $('#btn-timer-pause');
+    const btnResume = $('#btn-timer-resume');
+    const btnStop = $('#btn-timer-stop');
+    const selectContract = $('#timer-contract');
+    const selectStage = $('#timer-stage');
+    const selectAct = $('#timer-activity');
+    const isStopped = st.state === 'stopped';
+    const isRunning = st.state === 'running';
+    const isPaused = st.state === 'paused';
+
+    if (btnStart) btnStart.style.display = isStopped ? 'inline-flex' : 'none';
+    if (btnPause) btnPause.style.display = isRunning ? 'inline-flex' : 'none';
+    if (btnResume) btnResume.style.display = isPaused ? 'inline-flex' : 'none';
+    if (btnStop) btnStop.style.display = !isStopped ? 'inline-flex' : 'none';
+    if (selectContract) selectContract.disabled = !isStopped;
+    if (selectStage) selectStage.disabled = !isStopped;
+    if (selectAct) selectAct.disabled = !isStopped;
+  }
+
+  function syncDesktopBridge(st, elapsedMs) {
+    const hmsStr = formatTime(elapsedMs);
+    const elapsedMins = Math.floor(elapsedMs / 60000);
+    if (st.state === 'running') {
+      const isWarning = elapsedMins >= 60;
+      document.title = `${isWarning ? '⚠️ ' : '▶ '}${hmsStr} • Time Studio`;
+      if (typeof navigator.setAppBadge === 'function') {
+        navigator.setAppBadge(Math.max(1, elapsedMins)).catch(() => {});
+      }
+    } else {
+      document.title = st.state === 'paused' ? `❚❚ ${hmsStr} • Time Studio` : 'Time Studio | DRE Jurídico';
+      if (typeof navigator.clearAppBadge === 'function') {
+        navigator.clearAppBadge().catch(() => {});
+      }
+    }
+    if (window.dreDesktop?.updateTimer) {
+      const ct = (contracts || []).find(c => String(c.id) === String(st.contractId || ''));
+      window.dreDesktop.updateTimer({ state: st.state, hms: hmsStr, minutes: elapsedMins, contract: ct ? ct.label : '' });
+    }
+    if (pipWindow && !pipWindow.closed) {
+      const pipClock = pipWindow.document.getElementById('pip-clock');
+      if (pipClock) pipClock.textContent = hmsStr;
+    }
+  }
+
+  function renderTimerUI() {
+    const st = getTimerState();
+    const display = $('#timer-display');
+    const badge = $('#timer-state-badge');
+
+    if (display) {
+      display.textContent = formatTime(getElapsedMs(st));
+      display.className = 'timer-clock' + (st.state === 'running' ? ' running' : (st.state === 'paused' ? ' paused' : ''));
+    }
+    syncPipUI(st);
+
+    if (badge) {
+      badge.className = `timer-state-tag ${st.state}`;
+      if (st.state === 'stopped') badge.textContent = 'Pronto para iniciar';
+      else if (st.state === 'running') badge.textContent = '● Em andamento';
+      else if (st.state === 'paused') badge.textContent = '❚❚ Pausado';
     }
 
-    // Interval loop com Lembrete Anti-Esquecimento e Título Dinâmico
+    renderTimerMeta(st);
+    renderTimerControls(st);
+
     if (st.state === 'running' && !heartbeatInterval) {
       sendTimerHeartbeat(st);
       heartbeatInterval = setInterval(() => {
@@ -507,30 +526,10 @@
         const cur = getTimerState();
         if (cur.state === 'running') {
           const elapsedMs = getElapsedMs(cur);
-          if (display) {
-            display.textContent = formatTime(elapsedMs);
-          }
+          if (display) display.textContent = formatTime(elapsedMs);
+          syncDesktopBridge(cur, elapsedMs);
 
           const elapsedMins = Math.floor(elapsedMs / 60000);
-          const isWarning = elapsedMins >= 60;
-          const hmsStr = formatTime(elapsedMs);
-          document.title = `${isWarning ? '⚠️ ' : '▶ '}${hmsStr} • Time Studio`;
-          if (window.dreDesktop?.updateTimer) {
-            const ct = (contracts || []).find(c => String(c.id) === String(cur.contractId || ''));
-            window.dreDesktop.updateTimer({ state: 'running', hms: hmsStr, minutes: elapsedMins, contract: ct ? ct.label : '' });
-          }
-
-          // Atualiza badge numérico na barra de tarefas (Desktop PWA instalado)
-          if (typeof navigator.setAppBadge === 'function') {
-            navigator.setAppBadge(Math.max(1, elapsedMins)).catch(() => {});
-          }
-          // Atualiza Mini-Timer flutuante (Picture-in-Picture) se estiver aberto
-          if (pipWindow && !pipWindow.closed) {
-            const pipClock = pipWindow.document.getElementById('pip-clock');
-            if (pipClock) pipClock.textContent = hmsStr;
-          }
-
-          // Checa lembrete periódico anti-esquecimento
           const interval = getReminderInterval();
           if (interval > 0 && elapsedMins > 0 && (elapsedMins % interval === 0) && cur.lastReminderMinute !== elapsedMins) {
             cur.lastReminderMinute = elapsedMins;
@@ -540,19 +539,7 @@
         }
       }, 250);
     } else if (st.state !== 'running') {
-      const hmsPaused = formatTime(getElapsedMs(st));
-      document.title = st.state === 'paused' ? `❚❚ ${hmsPaused} • Time Studio` : 'Time Studio | DRE Jurídico';
-      if (window.dreDesktop?.updateTimer) {
-        const ct = (contracts || []).find(c => String(c.id) === String(st.contractId || ''));
-        window.dreDesktop.updateTimer({ state: st.state, hms: hmsPaused, minutes: Math.floor(getElapsedMs(st) / 60000), contract: ct ? ct.label : '' });
-      }
-      if (typeof navigator.clearAppBadge === 'function') {
-        navigator.clearAppBadge().catch(() => {});
-      }
-      if (pipWindow && !pipWindow.closed) {
-        const pipClock = pipWindow.document.getElementById('pip-clock');
-        if (pipClock) pipClock.textContent = formatTime(getElapsedMs(st));
-      }
+      syncDesktopBridge(st, getElapsedMs(st));
       closeReminderModal();
       if (timerInterval) {
         clearInterval(timerInterval);
@@ -1008,12 +995,7 @@
   
   // --- Lógica de Preenchimento Automático do Apontamento Manual (UX/UI) ---
   function formatMinutesHuman(totalMinutes) {
-    if (!totalMinutes || totalMinutes <= 0) return '0 min';
-    const hrs = Math.floor(totalMinutes / 60);
-    const mins = Math.round(totalMinutes % 60);
-    if (hrs > 0 && mins > 0) return `${hrs}h ${String(mins).padStart(2, '0')}min`;
-    if (hrs > 0) return `${hrs}h 00min`;
-    return `${mins} min`;
+    return window.TS_ManualCalc.formatMinutesHuman(totalMinutes);
   }
 
   function updateManualMinutesBadge(mins) {
@@ -1028,31 +1010,21 @@
     const startVal = $('#manual-start')?.value;
     const endVal = $('#manual-end')?.value;
     const pauseMin = Number($('#manual-pause')?.value) || 0;
+    const diff = window.TS_ManualCalc.computeManualMinutes(startVal, endVal, pauseMin);
 
+    if (diff !== null) {
+      if ($('#manual-minutes')) {
+        $('#manual-minutes').value = diff;
+      }
+      updateManualMinutesBadge(diff);
+      const hint = $('#manual-calc-hint');
+      if (hint) {
+        hint.innerHTML = `⚡ Calculado automaticamente: <strong>${formatMinutesHuman(diff)}</strong> (${diff} min). Você pode editar livremente.`;
+        hint.style.color = '#FDE047';
+      }
+      return diff;
+    }
     if (startVal && endVal) {
-      const [sh, sm] = startVal.split(':').map(Number);
-      const [eh, em] = endVal.split(':').map(Number);
-      let startTotal = sh * 60 + sm;
-      let endTotal = eh * 60 + em;
-
-      // Suporte a virada de meia-noite (ex: 23:30 até 01:00)
-      if (endTotal < startTotal) {
-        endTotal += 24 * 60;
-      }
-
-      let diff = (endTotal - startTotal) - pauseMin;
-      if (diff > 0) {
-        if ($('#manual-minutes')) {
-          $('#manual-minutes').value = diff;
-        }
-        updateManualMinutesBadge(diff);
-        const hint = $('#manual-calc-hint');
-        if (hint) {
-          hint.innerHTML = `⚡ Calculado automaticamente: <strong>${formatMinutesHuman(diff)}</strong> (${diff} min). Você pode editar livremente.`;
-          hint.style.color = '#FDE047';
-        }
-        return diff;
-      }
       if ($('#manual-minutes')) {
         $('#manual-minutes').value = '';
       }
