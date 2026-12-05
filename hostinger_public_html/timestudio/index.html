@@ -820,6 +820,9 @@
 
     <div class="status-group">
       <span class="pill pill-online" id="status-online">● Online</span>
+      <button type="button" id="btn-ts-install" class="pill" title="Instalar Time Studio como aplicativo no Desktop" style="background:rgba(235,181,44,0.16);border:1px solid rgba(235,181,44,0.5);color:#FDE047;font-size:11px;font-weight:800;display:inline-flex;align-items:center;gap:5px;cursor:pointer;"><span>📲</span><span>Instalar App</span></button>
+      <a id="btn-ts-exe" href="downloads/Time-Studio-DRE-Juridico-Setup-1.0.0.zip" download="Time-Studio-DRE-Juridico-Setup-1.0.0.zip" class="pill" title="Baixar instalador Windows (.zip com .exe) com timer na Barra de Tarefas e Bandeja" style="text-decoration:none;background:linear-gradient(135deg,rgba(235,181,44,0.28),rgba(217,119,6,0.22));border:1px solid rgba(235,181,44,0.65);color:#FEF08A;font-size:11px;font-weight:800;display:inline-flex;align-items:center;gap:5px;cursor:pointer;"><span>💻</span><span>Baixar Desktop</span></a>
+      <button type="button" id="btn-ts-pip" class="pill" title="Abrir Mini-Timer flutuante sempre visível" style="background:rgba(16,185,129,0.14);border:1px solid rgba(16,185,129,0.45);color:#6EE7B7;font-size:11px;font-weight:700;display:none;align-items:center;gap:5px;cursor:pointer;"><span>📌</span><span>Mini-Timer</span></button>
       <a href="../manual/" target="_blank" rel="noopener noreferrer" class="pill" title="Manual Operacional Interativo" style="text-decoration:none;background:rgba(56,189,248,0.12);border:1px solid rgba(56,189,248,0.35);color:#38BDF8;font-size:11px;font-weight:700;display:inline-flex;align-items:center;gap:5px;cursor:pointer;"><span>📖</span><span>Manual</span></a>
       <span class="pill pill-sync" id="status-sync" title="Clique para sincronizar fila de apontamentos">
         <span id="sync-icon">🔄</span>
@@ -962,13 +965,19 @@
 
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;width:100%;margin-top:10px;">
               <div class="form-group" style="margin-bottom:0;">
-                <label for="timer-stage" style="font-size:11px;font-weight:700;color:#CBD5E1;display:block;margin-bottom:4px;">Etapa Processual</label>
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;gap:6px;">
+                  <label for="timer-stage" style="font-size:11px;font-weight:700;color:#CBD5E1;margin:0;">Etapa Processual</label>
+                  <button type="button" id="btn-ts-add-stage-timer" class="btn-time-quick" title="Cadastrar nova etapa processual neste contrato">+ Nova</button>
+                </div>
                 <select id="timer-stage" class="form-control" style="font-size:12.5px;">
                   <option value="">Selecione o Contrato primeiro...</option>
                 </select>
               </div>
               <div class="form-group" style="margin-bottom:0;">
-                <label for="timer-activity" style="font-size:11px;font-weight:700;color:#CBD5E1;display:block;margin-bottom:4px;">Tipo de Atividade</label>
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;gap:6px;">
+                  <label for="timer-activity" style="font-size:11px;font-weight:700;color:#CBD5E1;margin:0;">Tipo de Atividade</label>
+                  <button type="button" id="btn-ts-add-activity-timer" class="btn-time-quick" title="Cadastrar novo tipo de atividade">+ Nova</button>
+                </div>
                 <select id="timer-activity" class="form-control" style="font-size:12.5px;">
                   <option value="Petição / Manifestação">Petição / Manifestação</option>
                   <option value="Audiência / Sessão">Audiência / Sessão</option>
@@ -1081,13 +1090,19 @@
 
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
               <div class="form-group">
-                <label for="manual-stage">Etapa Processual</label>
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;gap:6px;">
+                  <label for="manual-stage" style="margin:0;">Etapa Processual</label>
+                  <button type="button" id="btn-ts-add-stage-manual" class="btn-time-quick" title="Cadastrar nova etapa processual neste contrato">+ Nova</button>
+                </div>
                 <select id="manual-stage" class="form-control" style="font-size:12.5px;">
                   <option value="">Selecione o Contrato primeiro...</option>
                 </select>
               </div>
               <div class="form-group">
-                <label for="manual-activity">Tipo de Atividade</label>
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;gap:6px;">
+                  <label for="manual-activity" style="margin:0;">Tipo de Atividade</label>
+                  <button type="button" id="btn-ts-add-activity-manual" class="btn-time-quick" title="Cadastrar novo tipo de atividade">+ Nova</button>
+                </div>
                 <select id="manual-activity" class="form-control" style="font-size:12.5px;">
                   <option value="Petição / Manifestação">Petição / Manifestação</option>
                   <option value="Audiência / Sessão">Audiência / Sessão</option>
@@ -1215,6 +1230,58 @@
     </div>
   </div>
 
-  <script src="app.js?v=20261203_v22"></script>
+  <!-- Modal Cadastro Rápido (Etapa Processual / Tipo de Atividade) -->
+  <div id="ts-quick-add-modal" class="reminder-modal-overlay" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="ts-quick-add-title">
+    <div class="reminder-modal-box" style="max-width:420px;">
+      <div class="reminder-modal-header" style="margin-bottom:12px;">
+        <span class="reminder-modal-icon" id="ts-quick-add-icon">⚖️</span>
+        <div>
+          <h3 id="ts-quick-add-title" class="reminder-modal-title" style="font-size:16px;">Cadastrar</h3>
+          <div id="ts-quick-add-sub" style="font-size:12px;color:#94A3B8;margin-top:2px;">Sincronizado com todo o DRE Jurídico</div>
+        </div>
+      </div>
+      <form id="ts-quick-add-form" style="display:flex;flex-direction:column;gap:10px;">
+        <div class="form-group" style="margin:0;">
+          <label for="ts-quick-add-name" style="font-size:12px;font-weight:700;color:#CBD5E1;display:block;margin-bottom:4px;">Nome</label>
+          <input type="text" id="ts-quick-add-name" class="form-control" required maxlength="120" placeholder="Digite o nome..." autocomplete="off" />
+        </div>
+        <div class="form-group" id="ts-quick-add-hours-wrap" style="margin:0;display:none;">
+          <label for="ts-quick-add-hours" style="font-size:12px;font-weight:700;color:#CBD5E1;display:block;margin-bottom:4px;">Horas Previstas na Etapa (opcional)</label>
+          <input type="number" id="ts-quick-add-hours" class="form-control" min="0" step="0.5" placeholder="Ex: 10" />
+        </div>
+        <div id="ts-quick-add-err" style="display:none;color:#FCA5A5;font-size:12px;"></div>
+        <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:6px;">
+          <button type="button" id="ts-quick-add-cancel" class="btn btn-pause" style="padding:8px 14px;">Cancelar</button>
+          <button type="submit" id="ts-quick-add-submit" class="btn btn-gold" style="padding:8px 16px;">Salvar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal Instruções de Instalação Desktop -->
+  <div id="ts-install-modal" class="reminder-modal-overlay" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="ts-install-title">
+    <div class="reminder-modal-box" style="max-width:440px;">
+      <div class="reminder-modal-header" style="margin-bottom:10px;">
+        <span class="reminder-modal-icon">📲</span>
+        <div>
+          <h3 id="ts-install-title" class="reminder-modal-title" style="font-size:16px;">Instalar Time Studio no Desktop</h3>
+          <div style="font-size:12px;color:#94A3B8;margin-top:2px;">Fixe na Barra de Tarefas e acompanhe o timer ao vivo</div>
+        </div>
+      </div>
+      <div style="font-size:12.5px;color:#CBD5E1;line-height:1.6;">
+        <p style="margin:0 0 8px;">1. No <strong>Google Chrome</strong> ou <strong>Microsoft Edge</strong>, clique no ícone de instalação <strong>(⊕ / 🖥️)</strong> no canto direito da barra de endereços.</p>
+        <p style="margin:0 0 8px;">2. Ou abra o menu <strong>(⋮) → Salvar e compartilhar / Aplicativos → Instalar Time Studio</strong>.</p>
+        <p style="margin:0;color:#FDE047;font-size:12px;">💡 Ao minimizar, o contador continua rodando no título da janela na barra de tarefas e no modo <strong>📌 Mini-Timer</strong> flutuante.</p>
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:14px;flex-wrap:wrap;">
+        <a href="downloads/Time-Studio-DRE-Juridico-Setup-1.0.0.zip" download="Time-Studio-DRE-Juridico-Setup-1.0.0.zip" class="btn" style="text-decoration:none;padding:8px 14px;background:rgba(16,185,129,0.18);border:1px solid rgba(16,185,129,0.5);color:#6EE7B7;font-weight:700;font-size:12.5px;border-radius:8px;">💻 Baixar App Windows (.zip)</a>
+        <button type="button" id="ts-install-close" class="btn btn-gold" style="padding:8px 18px;">Entendi</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="modules/timer-core.js?v=20261205_e6"></script>
+  <script src="modules/offline-queue.js?v=20261205_e6"></script>
+  <script src="app.js?v=20261205_e6"></script>
 </body>
 </html>

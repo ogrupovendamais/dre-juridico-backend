@@ -17,4 +17,13 @@ return [
     'username' => 'u000000000_dre_user',
     'password' => 'SUA_SENHA_MYSQL_AQUI',
     'charset'  => 'utf8mb4',
+    // Opcional: SMTP autenticado para disparo de convites (ex.: smtp.hostinger.com)
+    'smtp' => [
+        'host'      => '', // ex.: smtp.hostinger.com
+        'port'      => 465,
+        'user'      => '', // ex.: contato@seudominio.com.br
+        'pass'      => '',
+        'from'      => '',
+        'from_name' => 'DRE Jurídico',
+    ],
 ];

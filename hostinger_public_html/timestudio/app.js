@@ -5,7 +5,145 @@
   // --- Global State ---
   let user = null;
   let contracts = [];
+  let customActivities = [];
   let timerInterval = null;
+  let deferredInstallPrompt = null;
+  let pipWindow = null;
+
+  // --- Desktop PWA Install & Mini-Timer Flutuante (PiP) ---
+  const isStandalonePwa = () => (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+    const btn = $('#btn-ts-install');
+    if (btn && !isStandalonePwa()) btn.style.display = 'inline-flex';
+  });
+  window.addEventListener('appinstalled', () => {
+    deferredInstallPrompt = null;
+    const btn = $('#btn-ts-install');
+    if (btn) btn.style.display = 'none';
+  });
+  function syncPipUI(st) {
+    if (!pipWindow || pipWindow.closed) return;
+    const pipClock = pipWindow.document.getElementById('pip-clock');
+    const pipPause = pipWindow.document.getElementById('pip-pause');
+    const pipStop = pipWindow.document.getElementById('pip-stop');
+    const s = st || getTimerState();
+    if (pipClock) {
+      pipClock.textContent = formatTime(getElapsedMs(s));
+      pipClock.style.color = s.state === 'running' ? '#FDE047' : (s.state === 'paused' ? '#94A3B8' : '#64748B');
+    }
+    if (pipPause) {
+      pipPause.textContent = s.state === 'running' ? '⏸️ Pausar' : (s.state === 'paused' ? '▶ Retomar' : '▶ Iniciar');
+    }
+    if (pipStop) {
+      pipStop.disabled = (s.state === 'stopped');
+      pipStop.style.opacity = (s.state === 'stopped') ? '0.45' : '1';
+    }
+  }
+
+  function initDesktopControls() {
+    const instBtn = $('#btn-ts-install');
+    const exeBtn = $('#btn-ts-exe');
+    if (instBtn && (isStandalonePwa() || window.dreDesktop?.isDesktopApp)) instBtn.style.display = 'none';
+    if (exeBtn && window.dreDesktop?.isDesktopApp) exeBtn.style.display = 'none';
+    if (window.dreDesktop?.onCommand) {
+      window.dreDesktop.onCommand((cmd) => {
+        const cur = getTimerState();
+        if (cmd === 'pause-resume') {
+          if (cur.state === 'running') pauseCurrentTimer();
+          else if (cur.state === 'paused') resumeCurrentTimer();
+          else $('#btn-timer-start')?.click();
+        } else if (cmd === 'finish') {
+          finishCurrentTimer(true);
+        }
+      });
+    }
+    instBtn?.addEventListener('click', async () => {
+      if (deferredInstallPrompt) {
+        deferredInstallPrompt.prompt();
+        try { await deferredInstallPrompt.userChoice; } catch {}
+        deferredInstallPrompt = null;
+      } else {
+        const m = $('#ts-install-modal');
+        if (m) m.style.display = 'flex';
+      }
+    });
+    $('#ts-install-close')?.addEventListener('click', () => {
+      const m = $('#ts-install-modal');
+      if (m) m.style.display = 'none';
+    });
+
+    const pipBtn = $('#btn-ts-pip');
+    if (pipBtn && 'documentPictureInPicture' in window) {
+      pipBtn.style.display = 'inline-flex';
+      pipBtn.addEventListener('click', async () => {
+        try {
+          if (pipWindow && !pipWindow.closed) { pipWindow.close(); pipWindow = null; return; }
+          pipWindow = await window.documentPictureInPicture.requestWindow({ width: 310, height: 170 });
+          const st = getTimerState();
+          const ct = (contracts || []).find(c => String(c.id) === String(st.contractId || ''));
+          pipWindow.document.body.style.cssText = 'margin:0;padding:12px 14px;background:#010E38;color:#fff;font-family:system-ui,-apple-system,sans-serif;display:flex;flex-direction:column;justify-content:space-between;height:100vh;box-sizing:border-box;';
+          pipWindow.document.body.innerHTML = `
+            <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;color:#94A3B8;gap:6px;">
+              <strong style="color:#EBB52C;letter-spacing:.4px;">TIME STUDIO · AO VIVO</strong>
+              <span style="max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(ct ? ct.label : 'Cronômetro')}</span>
+              <button id="pip-close" title="Fechar Mini-Timer" style="background:rgba(255,255,255,0.1);border:1px solid rgba(255,255,255,0.2);color:#CBD5E1;border-radius:6px;padding:2px 7px;font-size:11px;cursor:pointer;">✕</button>
+            </div>
+            <div id="pip-clock" style="font-size:32px;font-weight:900;font-family:monospace;text-align:center;color:#FDE047;letter-spacing:1px;">${formatTime(getElapsedMs(st))}</div>
+            <div style="display:flex;gap:8px;justify-content:center;">
+              <button id="pip-pause" style="flex:1;padding:7px 10px;border-radius:6px;border:1px solid rgba(255,255,255,0.25);background:rgba(255,255,255,0.12);color:#fff;font-weight:700;font-size:12px;cursor:pointer;">⏸️ Pausar</button>
+              <button id="pip-stop" style="flex:1;padding:7px 10px;border-radius:6px;border:none;background:#EF4444;color:#fff;font-weight:700;font-size:12px;cursor:pointer;">⏹ Finalizar</button>
+            </div>
+          `;
+          syncPipUI(st);
+          let pipStopArmed = false;
+          let pipStopTimer = null;
+          pipWindow.document.getElementById('pip-close')?.addEventListener('click', () => {
+            if (pipWindow && !pipWindow.closed) pipWindow.close();
+            pipWindow = null;
+          });
+          pipWindow.document.getElementById('pip-pause')?.addEventListener('click', () => {
+            const cur = getTimerState();
+            if (cur.state === 'running') {
+              pauseCurrentTimer();
+            } else if (cur.state === 'paused') {
+              resumeCurrentTimer();
+            } else {
+              $('#btn-timer-start')?.click();
+            }
+            syncPipUI();
+          });
+          pipWindow.document.getElementById('pip-stop')?.addEventListener('click', () => {
+            const cur = getTimerState();
+            if (cur.state === 'stopped') return;
+            const stopBtn = pipWindow.document.getElementById('pip-stop');
+            if (!pipStopArmed) {
+              pipStopArmed = true;
+              if (stopBtn) { stopBtn.textContent = '✓ Confirmar?'; stopBtn.style.background = '#16A34A'; }
+              pipStopTimer = setTimeout(() => {
+                pipStopArmed = false;
+                if (stopBtn && pipWindow && !pipWindow.closed) { stopBtn.textContent = '⏹ Finalizar'; stopBtn.style.background = '#EF4444'; }
+              }, 4000);
+              return;
+            }
+            if (pipStopTimer) clearTimeout(pipStopTimer);
+            pipStopArmed = false;
+            finishCurrentTimer(true);
+            if (stopBtn && pipWindow && !pipWindow.closed) {
+              stopBtn.textContent = '✓ Salvo!';
+              setTimeout(() => { if (pipWindow && !pipWindow.closed) pipWindow.close(); pipWindow = null; }, 900);
+            }
+          });
+        } catch {}
+      });
+    }
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initDesktopControls);
+  } else {
+    initDesktopControls();
+  }
   const API_BASE = '/api/timestudio';
 
   // Register PWA Service Worker
@@ -108,15 +246,13 @@
 
   // --- Offline Sync Queue Storage & Sync ---
   function getQueue() {
-    try {
-      return JSON.parse(localStorage.getItem('timestudio_queue') || '[]');
-    } catch {
-      return [];
-    }
+    if (window.TS_OfflineQueue) return window.TS_OfflineQueue.readQueue(localStorage);
+    try { return JSON.parse(localStorage.getItem('timestudio_queue') || '[]'); } catch { return []; }
   }
 
   function setQueue(q) {
-    localStorage.setItem('timestudio_queue', JSON.stringify(q));
+    if (window.TS_OfflineQueue) window.TS_OfflineQueue.writeQueue(localStorage, q);
+    else localStorage.setItem('timestudio_queue', JSON.stringify(q));
     updateQueueBadge();
   }
 
@@ -178,19 +314,15 @@
     }
   }
 
-  $('#status-sync')?.addEventListener('click', flushQueue);
-  $('#btn-sync-now')?.addEventListener('click', flushQueue);
+  $('#status-sync')?.addEventListener('click', () => { flushQueue(); refreshCatalogFromServer(); });
+  $('#btn-sync-now')?.addEventListener('click', () => { flushQueue(); refreshCatalogFromServer(); });
 
   // --- Timer Engine ---
   function getTimerState() {
+    if (window.TS_TimerCore) return window.TS_TimerCore.readTimerState(localStorage);
     try {
       return JSON.parse(localStorage.getItem('timestudio_timer') || 'null') || {
-        state: 'stopped',
-        contractId: '',
-        description: '',
-        startedAt: 0,
-        accumulatedMs: 0,
-        lastReminderMinute: 0
+        state: 'stopped', contractId: '', description: '', startedAt: 0, accumulatedMs: 0, lastReminderMinute: 0
       };
     } catch {
       return { state: 'stopped', contractId: '', description: '', startedAt: 0, accumulatedMs: 0, lastReminderMinute: 0 };
@@ -209,6 +341,7 @@
         professional_id: curUser?.id || '',
         professional_name: curUser?.name || 'Advogado(a)',
         professional_email: curUser?.email || '',
+        role: curUser?.role || '',
         state: st.state || 'stopped',
         contract_id: st.contractId || '',
         contract_label: ctObj ? (ctObj.label || ctObj.name || '') : '',
@@ -219,9 +352,13 @@
         accumulated_ms: Number(st.accumulatedMs || 0),
         client_now_ms: Date.now()
       };
-      if (useBeacon && navigator.sendBeacon) {
-        const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
-        navigator.sendBeacon(API_BASE + '/heartbeat', blob);
+      if (useBeacon) {
+        fetch(API_BASE + '/heartbeat', {
+          method: 'POST',
+          keepalive: true,
+          headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+          body: JSON.stringify(payload)
+        }).catch(() => {});
         return;
       }
       api('/heartbeat', { method: 'POST', body: JSON.stringify(payload) }).catch(() => {});
@@ -229,7 +366,8 @@
   }
 
   function saveTimerState(st) {
-    localStorage.setItem('timestudio_timer', JSON.stringify(st));
+    if (window.TS_TimerCore) window.TS_TimerCore.writeTimerState(localStorage, st);
+    else localStorage.setItem('timestudio_timer', JSON.stringify(st));
     renderTimerUI();
     sendTimerHeartbeat(st);
     if (st.state === 'running') {
@@ -258,6 +396,7 @@
   });
 
   function formatTime(ms) {
+    if (window.TS_TimerCore) return window.TS_TimerCore.formatTime(ms);
     const totalSecs = Math.floor(ms / 1000);
     const hrs = Math.floor(totalSecs / 3600);
     const mins = Math.floor((totalSecs % 3600) / 60);
@@ -267,6 +406,7 @@
   }
 
   function getElapsedMs(st) {
+    if (window.TS_TimerCore) return window.TS_TimerCore.getElapsedMs(st);
     if (st.state === 'running') {
       return (Date.now() - st.startedAt) + st.accumulatedMs;
     }
@@ -288,6 +428,7 @@
       display.textContent = formatTime(getElapsedMs(st));
       display.className = 'timer-clock' + (st.state === 'running' ? ' running' : (st.state === 'paused' ? ' paused' : ''));
     }
+    syncPipUI(st);
 
     if (badge) {
       badge.className = `timer-state-tag ${st.state}`;
@@ -363,7 +504,22 @@
 
           const elapsedMins = Math.floor(elapsedMs / 60000);
           const isWarning = elapsedMins >= 60;
-          document.title = `${isWarning ? '⚠️ ' : '▶ '}${formatTime(elapsedMs)} • Time Studio`;
+          const hmsStr = formatTime(elapsedMs);
+          document.title = `${isWarning ? '⚠️ ' : '▶ '}${hmsStr} • Time Studio`;
+          if (window.dreDesktop?.updateTimer) {
+            const ct = (contracts || []).find(c => String(c.id) === String(cur.contractId || ''));
+            window.dreDesktop.updateTimer({ state: 'running', hms: hmsStr, minutes: elapsedMins, contract: ct ? ct.label : '' });
+          }
+
+          // Atualiza badge numérico na barra de tarefas (Desktop PWA instalado)
+          if (typeof navigator.setAppBadge === 'function') {
+            navigator.setAppBadge(Math.max(1, elapsedMins)).catch(() => {});
+          }
+          // Atualiza Mini-Timer flutuante (Picture-in-Picture) se estiver aberto
+          if (pipWindow && !pipWindow.closed) {
+            const pipClock = pipWindow.document.getElementById('pip-clock');
+            if (pipClock) pipClock.textContent = hmsStr;
+          }
 
           // Checa lembrete periódico anti-esquecimento
           const interval = getReminderInterval();
@@ -375,7 +531,19 @@
         }
       }, 250);
     } else if (st.state !== 'running') {
-      document.title = 'Time Studio | DRE Jurídico';
+      const hmsPaused = formatTime(getElapsedMs(st));
+      document.title = st.state === 'paused' ? `❚❚ ${hmsPaused} • Time Studio` : 'Time Studio | DRE Jurídico';
+      if (window.dreDesktop?.updateTimer) {
+        const ct = (contracts || []).find(c => String(c.id) === String(st.contractId || ''));
+        window.dreDesktop.updateTimer({ state: st.state, hms: hmsPaused, minutes: Math.floor(getElapsedMs(st) / 60000), contract: ct ? ct.label : '' });
+      }
+      if (typeof navigator.clearAppBadge === 'function') {
+        navigator.clearAppBadge().catch(() => {});
+      }
+      if (pipWindow && !pipWindow.closed) {
+        const pipClock = pipWindow.document.getElementById('pip-clock');
+        if (pipClock) pipClock.textContent = formatTime(getElapsedMs(st));
+      }
       closeReminderModal();
       if (timerInterval) {
         clearInterval(timerInterval);
@@ -739,7 +907,7 @@
     });
   });
 
-  $('#btn-timer-pause')?.addEventListener('click', () => {
+  function pauseCurrentTimer() {
     const st = getTimerState();
     if (st.state !== 'running') return;
     const total = (Date.now() - st.startedAt) + st.accumulatedMs;
@@ -748,28 +916,29 @@
       state: 'paused',
       startedAt: 0,
       accumulatedMs: total,
-      description: $('#timer-desc').value.trim()
+      description: ($('#timer-desc')?.value || st.description || '').trim()
     });
-  });
+  }
 
-  $('#btn-timer-resume')?.addEventListener('click', () => {
+  function resumeCurrentTimer() {
     const st = getTimerState();
     if (st.state !== 'paused') return;
     saveTimerState({
       ...st,
       state: 'running',
       startedAt: Date.now(),
-      description: $('#timer-desc').value.trim()
+      description: ($('#timer-desc')?.value || st.description || '').trim()
     });
-  });
+  }
 
-  $('#btn-timer-stop')?.addEventListener('click', () => {
+  function finishCurrentTimer(skipConfirm = false) {
     const st = getTimerState();
+    if (st.state === 'stopped') return;
     const elapsedMs = getElapsedMs(st);
     const minutes = Math.max(1, Math.round(elapsedMs / 60000));
-    const description = ($('#timer-desc').value || st.description || '').trim();
+    const description = ($('#timer-desc')?.value || st.description || '').trim();
 
-    if (!confirm(`Finalizar cronômetro com ${minutes} minuto(s) registrado(s)?`)) {
+    if (!skipConfirm && !confirm(`Finalizar cronômetro com ${minutes} minuto(s) registrado(s)?`)) {
       return;
     }
 
@@ -786,7 +955,6 @@
       description: description
     });
 
-    // Reset timer
     closeReminderModal();
     document.title = 'Time Studio | DRE Jurídico';
     saveTimerState({
@@ -800,9 +968,14 @@
       lastReminderMinute: 0
     });
     if ($('#timer-desc')) $('#timer-desc').value = '';
+    if (!skipConfirm) {
+      alert('Apontamento registrado com sucesso! O registro foi adicionado à fila de sincronização.');
+    }
+  }
 
-    alert('Apontamento registrado com sucesso! O registro foi adicionado à fila de sincronização.');
-  });
+  $('#btn-timer-pause')?.addEventListener('click', () => pauseCurrentTimer());
+  $('#btn-timer-resume')?.addEventListener('click', () => resumeCurrentTimer());
+  $('#btn-timer-stop')?.addEventListener('click', () => finishCurrentTimer(false));
 
   // Keep description synced
   $('#timer-desc')?.addEventListener('input', e => {
@@ -1059,7 +1232,7 @@
         $('#timer-contract').disabled = true;
       }
       if ($('#timer-stage')) {
-        $('#timer-stage').innerHTML = '<option value="" selected disabled>Cadastre um contrato no painel primeiro</option>';
+        $('#timer-stage').innerHTML = '<option value="" selected disabled>Selecione um contrato primeiro</option>';
         $('#timer-stage').disabled = true;
       }
       if ($('#manual-contract')) {
@@ -1067,7 +1240,7 @@
         $('#manual-contract').disabled = true;
       }
       if ($('#manual-stage')) {
-        $('#manual-stage').innerHTML = '<option value="" selected disabled>Cadastre um contrato no painel primeiro</option>';
+        $('#manual-stage').innerHTML = '<option value="" selected disabled>Selecione um contrato primeiro</option>';
         $('#manual-stage').disabled = true;
       }
       return;
@@ -1097,6 +1270,115 @@
       $('#manual-stage').disabled = false;
     }
   }
+
+  const DEFAULT_ACTIVITIES = [
+    { value: 'Petição / Manifestação', label: 'Petição / Manifestação' },
+    { value: 'Audiência / Sessão', label: 'Audiência / Sessão' },
+    { value: 'Análise de Documentos / Provas', label: 'Análise Documental' },
+    { value: 'Pesquisa Jurídica / Jurisprudência', label: 'Pesquisa Jurídica' },
+    { value: 'Atendimento / Reunião', label: 'Atendimento / Reunião' },
+    { value: 'Diligência / Despacho com Juiz', label: 'Diligência / Despacho' },
+    { value: 'Gestão de Prazos / Diligência Interna', label: 'Gestão de Prazos' },
+    { value: 'Outro Ato Processual', label: 'Outro Ato' }
+  ];
+
+  function renderActivitiesSelects(selectValue) {
+    const all = DEFAULT_ACTIVITIES.slice();
+    const seen = new Set(all.map(a => a.value.toLowerCase()));
+    (customActivities || []).forEach(ca => {
+      const nm = String(ca?.name || ca || '').trim();
+      if (nm && !seen.has(nm.toLowerCase())) {
+        seen.add(nm.toLowerCase());
+        all.push({ value: nm, label: nm });
+      }
+    });
+    const html = all.map(a => `<option value="${esc(a.value)}">${esc(a.label)}</option>`).join('');
+    [$('#timer-activity'), $('#manual-activity')].forEach(sel => {
+      if (!sel) return;
+      const prev = selectValue || sel.value;
+      sel.innerHTML = html;
+      if (prev && Array.from(sel.options).some(o => o.value === prev)) sel.value = prev;
+    });
+  }
+
+  let quickAddMode = 'stage';
+  let quickAddSource = 'timer';
+  function openQuickAddModal(mode, source) {
+    quickAddMode = mode;
+    quickAddSource = source;
+    const errEl = $('#ts-quick-add-err');
+    if (errEl) { errEl.style.display = 'none'; errEl.textContent = ''; }
+    if (mode === 'stage') {
+      const ctSel = source === 'manual' ? $('#manual-contract') : $('#timer-contract');
+      const ctId = ctSel?.value || '';
+      if (!ctId) {
+        alert('Selecione primeiro o Contrato / Processo para vincular a nova etapa.');
+        ctSel?.focus();
+        return;
+      }
+      const ctLabel = ctSel?.selectedOptions?.[0]?.textContent || 'Contrato selecionado';
+      if ($('#ts-quick-add-icon')) $('#ts-quick-add-icon').textContent = '⚖️';
+      if ($('#ts-quick-add-title')) $('#ts-quick-add-title').textContent = 'Nova Etapa Processual';
+      if ($('#ts-quick-add-sub')) $('#ts-quick-add-sub').textContent = `Vinculada a: ${ctLabel}`;
+      if ($('#ts-quick-add-name')) { $('#ts-quick-add-name').value = ''; $('#ts-quick-add-name').placeholder = 'Ex: Recurso Ordinário, Execução, Acordo...'; }
+      if ($('#ts-quick-add-hours-wrap')) $('#ts-quick-add-hours-wrap').style.display = 'block';
+      if ($('#ts-quick-add-hours')) $('#ts-quick-add-hours').value = '';
+    } else {
+      if ($('#ts-quick-add-icon')) $('#ts-quick-add-icon').textContent = '📝';
+      if ($('#ts-quick-add-title')) $('#ts-quick-add-title').textContent = 'Novo Tipo de Atividade';
+      if ($('#ts-quick-add-sub')) $('#ts-quick-add-sub').textContent = 'Fica disponível em todo o Time Studio';
+      if ($('#ts-quick-add-name')) { $('#ts-quick-add-name').value = ''; $('#ts-quick-add-name').placeholder = 'Ex: Sustentação Oral, Parecer, Negociação...'; }
+      if ($('#ts-quick-add-hours-wrap')) $('#ts-quick-add-hours-wrap').style.display = 'none';
+    }
+    if ($('#ts-quick-add-modal')) $('#ts-quick-add-modal').style.display = 'flex';
+    setTimeout(() => $('#ts-quick-add-name')?.focus(), 60);
+  }
+
+  $('#btn-ts-add-stage-timer')?.addEventListener('click', () => openQuickAddModal('stage', 'timer'));
+  $('#btn-ts-add-stage-manual')?.addEventListener('click', () => openQuickAddModal('stage', 'manual'));
+  $('#btn-ts-add-activity-timer')?.addEventListener('click', () => openQuickAddModal('activity', 'timer'));
+  $('#btn-ts-add-activity-manual')?.addEventListener('click', () => openQuickAddModal('activity', 'manual'));
+  $('#ts-quick-add-cancel')?.addEventListener('click', () => { if ($('#ts-quick-add-modal')) $('#ts-quick-add-modal').style.display = 'none'; });
+
+  $('#ts-quick-add-form')?.addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const name = ($('#ts-quick-add-name')?.value || '').trim();
+    const errEl = $('#ts-quick-add-err');
+    const submitBtn = $('#ts-quick-add-submit');
+    if (!name) return;
+    try {
+      if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Salvando...'; }
+      if (quickAddMode === 'stage') {
+        const ctId = (quickAddSource === 'manual' ? $('#manual-contract') : $('#timer-contract'))?.value || '';
+        const planned = parseFloat($('#ts-quick-add-hours')?.value || '0') || 0;
+        const created = await api('/stages', { method: 'POST', body: JSON.stringify({ contract_id: ctId, stage_name: name, planned_hours: planned }) });
+        const ctObj = contracts.find(c => String(c.id) === String(ctId));
+        if (ctObj) {
+          ctObj.stages = Array.isArray(ctObj.stages) ? ctObj.stages : [];
+          ctObj.stages.push(created);
+          try { localStorage.setItem('timestudio_contracts', JSON.stringify(contracts)); } catch {}
+        }
+        if ($('#timer-contract')?.value === ctId) {
+          populateStagesForContract(ctId, $('#timer-stage'));
+          if (quickAddSource === 'timer' && $('#timer-stage')) $('#timer-stage').value = created.id;
+        }
+        if ($('#manual-contract')?.value === ctId) {
+          populateStagesForContract(ctId, $('#manual-stage'));
+          if (quickAddSource === 'manual' && $('#manual-stage')) $('#manual-stage').value = created.id;
+        }
+      } else {
+        const created = await api('/activities', { method: 'POST', body: JSON.stringify({ name }) });
+        customActivities.push(created);
+        try { localStorage.setItem('timestudio_activities', JSON.stringify(customActivities)); } catch {}
+        renderActivitiesSelects(created.name || name);
+      }
+      if ($('#ts-quick-add-modal')) $('#ts-quick-add-modal').style.display = 'none';
+    } catch (ex) {
+      if (errEl) { errEl.textContent = ex.message || 'Erro ao salvar.'; errEl.style.display = 'block'; }
+    } finally {
+      if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Salvar'; }
+    }
+  });
 
   // --- Invite Verification & Acceptance ---
   async function checkInviteToken() {
@@ -1432,6 +1714,10 @@
       const me = await api('/me');
       user = me.professional;
       contracts = me.contracts || [];
+      if (Array.isArray(me.activity_types)) {
+        customActivities = me.activity_types;
+        try { localStorage.setItem('timestudio_activities', JSON.stringify(customActivities)); } catch (e) {}
+      }
       try {
         localStorage.setItem('timestudio_user', JSON.stringify(user));
         localStorage.setItem('timestudio_contracts', JSON.stringify(contracts));
@@ -1442,6 +1728,7 @@
       if (cachedUser) {
         user = JSON.parse(cachedUser);
         contracts = JSON.parse(localStorage.getItem('timestudio_contracts') || '[]');
+        customActivities = JSON.parse(localStorage.getItem('timestudio_activities') || '[]');
       } else {
         logout();
         return;
@@ -1457,6 +1744,7 @@
     $('#btn-logout').style.display = 'inline-block';
 
     renderContractsSelects();
+    renderActivitiesSelects();
     renderReminderControls();
     renderTimerUI();
     try { loadHistory(); } catch(e){}
@@ -1480,6 +1768,69 @@
 
     showScreen('screen-app');
     flushQueue();
+    startRealtimeCatalogSync();
+  }
+
+  let catalogSyncInterval = null;
+  let catalogSyncBusy = false;
+
+  async function refreshCatalogFromServer() {
+    if (catalogSyncBusy || !navigator.onLine) return;
+    const token = localStorage.getItem('timestudio_token');
+    if (!token) return;
+    catalogSyncBusy = true;
+    try {
+      const me = await api('/me');
+      const nextContracts = Array.isArray(me?.contracts) ? me.contracts : [];
+      const nextActs = Array.isArray(me?.activity_types) ? me.activity_types : customActivities;
+      const changedContracts = JSON.stringify(nextContracts) !== JSON.stringify(contracts);
+      const changedActs = JSON.stringify(nextActs) !== JSON.stringify(customActivities);
+
+      if (changedContracts || changedActs) {
+        const prevTimerCt = $('#timer-contract')?.value || '';
+        const prevTimerSt = $('#timer-stage')?.value || '';
+        const prevTimerAct = $('#timer-activity')?.value || '';
+        const prevManCt = $('#man-contract')?.value || '';
+        const prevManAct = $('#man-activity')?.value || '';
+
+        contracts = nextContracts;
+        customActivities = nextActs;
+        try {
+          localStorage.setItem('timestudio_contracts', JSON.stringify(contracts));
+          localStorage.setItem('timestudio_activities', JSON.stringify(customActivities));
+        } catch (e) {}
+
+        if (changedContracts) {
+          renderContractsSelects();
+          if ($('#timer-contract') && prevTimerCt) {
+            $('#timer-contract').value = prevTimerCt;
+            if (typeof populateStagesForContract === 'function') {
+              populateStagesForContract(prevTimerCt, $('#timer-stage'));
+              if (prevTimerSt && $('#timer-stage')) $('#timer-stage').value = prevTimerSt;
+            }
+          }
+          if ($('#man-contract') && prevManCt) $('#man-contract').value = prevManCt;
+        }
+        if (changedActs) {
+          renderActivitiesSelects();
+          if ($('#timer-activity') && prevTimerAct) $('#timer-activity').value = prevTimerAct;
+          if ($('#man-activity') && prevManAct) $('#man-activity').value = prevManAct;
+        }
+      }
+    } catch (e) {
+      // Silencioso em falhas temporárias de rede
+    } finally {
+      catalogSyncBusy = false;
+    }
+  }
+
+  function startRealtimeCatalogSync() {
+    if (catalogSyncInterval) clearInterval(catalogSyncInterval);
+    catalogSyncInterval = setInterval(refreshCatalogFromServer, 15000);
+    window.addEventListener('focus', refreshCatalogFromServer);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') refreshCatalogFromServer();
+    });
   }
 
   // Start bootstrap

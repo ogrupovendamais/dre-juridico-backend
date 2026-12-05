@@ -3,67 +3,21 @@ let entries=[], token=sessionStorage.getItem('dre_token')||localStorage.getItem(
 let customers=[], contracts=[], accounts=[], bills=[];
 let billPage=0, bankRowsCache=[];
 if(token){try{localStorage.setItem('dre_token',token);}catch(e){}}
-const $=s=>document.querySelector(s), money=n=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(Number.isFinite(Number(n))?Number(n):0), esc=x=>x==null?'':String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]||c)), mobile=()=>matchMedia('(max-width:900px)').matches, localIsoMonth=(d=new Date())=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0'), localIsoDate=(d=new Date())=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
-const formatHoursMinutes=m=>{if(m==null||isNaN(m))return'0h 00min';const total=Math.round(Number(m));const isNeg=total<0;const abs=Math.abs(total);const h=Math.floor(abs/60);const min=abs%60;return`${isNeg?'-':''}${h}h ${String(min).padStart(2,'0')}min`;};
-// v2.8: apenas chave aleatoria + digest SHA-256 persistem durante a aba.
-// Nenhum valor, contrato, descricao ou payload financeiro vai ao sessionStorage.
-// A chave e vinculada ao token de sessao, operacao e digest do corpo.
-const pendingFinancialRequests = new Map();
-const IDEM_PREFIX28='dre_idem_v28_';
-async function sha256hex28(message){
-  const bytes=new TextEncoder().encode(message);
-  const digest=await crypto.subtle.digest('SHA-256',bytes);
-  return Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
+const $=s=>document.querySelector(s), {money,esc,localIsoMonth,localIsoDate,formatHoursMinutes,sha256hex28}=window.DRE_CoreUtils, mobile=()=>matchMedia('(max-width:900px)').matches;
+// v2.8: cliente HTTP + proteção de idempotência delegados para modules/api-client.js
+const apiClient = window.DRE_ApiClient.createApiClient({
+  getToken: () => token,
+  getApiBase: () => window.DRE_API_BASE || '',
+  onUnauthorized: () => showLogin(),
+  sha256hex28: sha256hex28
+});
+function clearPendingFinancial28() {
+  apiClient.clearPendingFinancial28();
 }
-function clearPendingFinancial28(){
-  pendingFinancialRequests.clear();
-  for(let i=sessionStorage.length-1;i>=0;i--){
-    const k=sessionStorage.key(i);if(k?.startsWith(IDEM_PREFIX28))sessionStorage.removeItem(k);
-  }
+async function api(url, options = {}) {
+  return apiClient.api(url, options);
 }
-async function api(url,options={}){
-  const method=(options.method||'GET').toUpperCase();
-  const guarded=method==='POST'&&(url==='/entries'||url==='/bills'||/\/bills\/[^/]+\/settle$/.test(url)||url==='/bank/match'||url==='/finance/close');
-  let storageKey=null, idempotencyKey=null;
-  if(guarded){
-    // crypto.subtle requer contexto seguro (HTTPS ou localhost).
-    if(!globalThis.crypto?.subtle||!globalThis.crypto?.randomUUID)throw new Error('Operacoes financeiras exigem HTTPS ou localhost para recuperacao segura.');
-    const digest=await sha256hex28(token+'\n'+method+'\n'+url+'\n'+(options.body||''));
-    storageKey=IDEM_PREFIX28+digest;
-    idempotencyKey=sessionStorage.getItem(storageKey);
-    if(!idempotencyKey){idempotencyKey='pwa_'+crypto.randomUUID().replace(/-/g,'');sessionStorage.setItem(storageKey,idempotencyKey);}
-    pendingFinancialRequests.set(storageKey,idempotencyKey);
-    options={...options,headers:{...(options.headers||{}),'Idempotency-Key':options.headers?.['Idempotency-Key']||idempotencyKey}};
-  }
-  let response;
-  const apiBase = window.DRE_API_BASE || '';
-  try {response=await fetch(apiBase+'/api'+url,{...options,headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{}),...(options.headers||{})}})}
-  catch(error){throw new Error('Falha de conexao. Repita a mesma operacao com os mesmos dados, mesmo apos recarregar esta aba, para verificar o resultado.');}
-  // Falhas 5xx/502/504 sao indeterminadas: preservar chave para reenvio seguro.
-  if(!response.ok){
-    if(storageKey&&response.status>=400&&response.status<500){sessionStorage.removeItem(storageKey);pendingFinancialRequests.delete(storageKey);}
-    const j=await response.json().catch(()=>({}));
-    if(response.status===401 && url !== '/login') showLogin();
-    const defaultMsg = response.status === 401 ? 'E-mail ou senha incorretos. Verifique suas credenciais.' : (response.status === 429 ? 'Muitas tentativas. Aguarde alguns instantes.' : (response.status >= 500 ? 'Servidor temporariamente indisponível. Tente novamente em instantes.' : 'Falha na operação.'));
-    throw new Error(typeof j.detail==='string' && j.detail ? j.detail : defaultMsg);
-  }
-  if(storageKey){sessionStorage.removeItem(storageKey);pendingFinancialRequests.delete(storageKey);}
-  let rawText = '';
-  try {
-    rawText = await response.text();
-  } catch (textErr) {
-    rawText = '';
-  }
-  if (!rawText || !rawText.trim()) {
-    return {};
-  }
-  try {
-    return JSON.parse(rawText);
-  } catch (jsonErr) {
-    console.warn('Resposta não-JSON de ' + url + ':', rawText.slice(0, 100));
-    return {};
-  }
-}function showLogin(){token='';user=null;sessionStorage.removeItem('dre_token');try{localStorage.removeItem('dre_token');}catch(e){}clearPendingFinancial28();$('#login-layer').hidden=false;$('#login-layer').style.display='';$('#workspace').hidden=true;$('#workspace').style.display='none';document.body.classList.add('unauthenticated')}
+function showLogin(){token='';user=null;sessionStorage.removeItem('dre_token');try{localStorage.removeItem('dre_token');}catch(e){}clearPendingFinancial28();$('#login-layer').hidden=false;$('#login-layer').style.display='';$('#workspace').hidden=true;$('#workspace').style.display='none';document.body.classList.add('unauthenticated')}
 function canWrite(){
   if (!user) return true;
   return user.role !== 'viewer';
@@ -95,7 +49,7 @@ function updateMode(){
 
   document.title = `${curOffice} · DRE Jurídico | Venda+ Tech`;
 }
-function totals(filterMonth){const selMonth=filterMonth!==undefined?filterMonth:($('#painel-month')?.value||'');const list=selMonth?entries.filter(e=>e.data&&e.data.startsWith(selMonth)):entries;const sum=t=>list.filter(e=>e.tipo===t).reduce((a,e)=>a+(Number(e.valor)||0),0);const receita=sum('receita'),custo=sum('custo'),despesa=sum('despesa'),patrimonial=sum('patrimonial');return {receita,custo,despesa,patrimonial,resultado:receita-custo-despesa,margem:receita>0?(receita-custo-despesa)/receita*100:null,count:list.length,month:selMonth}}
+function totals(filterMonth){const selMonth=filterMonth!==undefined?filterMonth:($('#painel-month')?.value||'');return window.DRE_CoreUtils.computeEntriesTotals(entries,selMonth);}
 function render(){
   updateMode();
   const t=totals();
@@ -210,7 +164,7 @@ function render(){
         <span style="font-size:26px;display:block;margin-bottom:6px;">📊</span>
         <strong style="color:var(--brand-navy,#010E38);font-size:13.5px;display:block;margin-bottom:4px;">Nenhum lançamento registrado no período</strong>
         <p style="margin:0 0 12px 0;font-size:12px;color:#64748b;line-height:1.4;">Sua base contábil está limpa. Comece adicionando receitas de honorários ou despesas operacionais.</p>
-        <button type="button" class="btn" onclick="document.querySelector('[data-view=\'lancamentos\']')?.click()" style="padding:7px 16px;font-size:12px;display:inline-flex;align-items:center;gap:6px;">
+        <button type="button" class="btn" data-goto="lancamentos" style="padding:7px 16px;font-size:12px;display:inline-flex;align-items:center;gap:6px;">
           <span>+</span> Novo Lançamento
         </button>
       </div>
@@ -258,44 +212,24 @@ function render(){
   $('#diagnostics').innerHTML=`<p>Margem: <strong>${t.margem===null?'Não disponível':t.margem.toFixed(1).replace('.',',')+'%'}</strong></p><p>Custos / receita: <strong>${t.receita?(t.custo/t.receita*100).toFixed(1).replace('.',',')+'%':'Não disponível'}</strong></p><p>Despesas / receita: <strong>${t.receita?(t.despesa/t.receita*100).toFixed(1).replace('.',',')+'%':'Não disponível'}</strong></p><p>Não inclui contas a receber, tributos, repasses nem conciliação.</p>`;
 }
 function getDeduplicatedNatures(list) {
-  const seen = new Set();
-  return (Array.isArray(list) ? list : []).filter(n => {
-    if (!n || !n.name) return false;
-    const key = (n.group_id || '') + '|' + String(n.name).trim().toLowerCase();
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
+  return window.DRE_NaturesUtils.getDeduplicatedNatures(list);
 }
 
 function getEntryNatureName(e) {
-  if (!e || !e.nature_id || typeof operationNatures === 'undefined' || !Array.isArray(operationNatures)) return '';
-  const n = operationNatures.find(x => String(x.id) === String(e.nature_id));
-  return n ? n.name : '';
+  const natures = typeof operationNatures !== 'undefined' ? operationNatures : [];
+  return window.DRE_EntriesUtils.getEntryNatureName(e, natures);
 }
 
 function getFilteredEntries() {
-  const q = ($('#entries-search')?.value || '').trim().toLocaleLowerCase('pt-BR');
-  const kind = $('#entries-kind')?.value || '';
-  const natureId = $('#entries-nature')?.value || '';
-  const month = $('#entries-month')?.value || '';
-  const dateFrom = $('#entries-date-from')?.value || '';
-  const dateTo = $('#entries-date-to')?.value || '';
-
-  return entries.filter(e => {
-    const natName = getEntryNatureName(e);
-    if (q && !(String(e.descricao) + ' ' + String(e.area) + ' ' + natName).toLocaleLowerCase('pt-BR').includes(q)) return false;
-    if (kind === 'saidas') {
-      if (e.tipo !== 'despesa' && e.tipo !== 'custo') return false;
-    } else if (kind && e.tipo !== kind) {
-      return false;
-    }
-    if (natureId && String(e.nature_id || '') !== String(natureId)) return false;
-    if (month && !(e.data || '').startsWith(month)) return false;
-    if (dateFrom && (e.data || '') < dateFrom) return false;
-    if (dateTo && (e.data || '') > dateTo) return false;
-    return true;
-  });
+  const natures = typeof operationNatures !== 'undefined' ? operationNatures : [];
+  return window.DRE_EntriesUtils.filterEntriesList(entries, {
+    q: $('#entries-search')?.value || '',
+    kind: $('#entries-kind')?.value || '',
+    natureId: $('#entries-nature')?.value || '',
+    month: $('#entries-month')?.value || '',
+    dateFrom: $('#entries-date-from')?.value || '',
+    dateTo: $('#entries-date-to')?.value || ''
+  }, natures);
 }
 
 function populateEntriesNatureFilter() {
@@ -320,18 +254,20 @@ function filterEntries(){
   const totSaidas = matched.filter(e => e.tipo === 'despesa' || e.tipo === 'custo').reduce((s, e) => s + Number(e.valor || 0), 0);
   const saldo = totEntradas - totSaidas;
 
+  const curKind = $('#entries-kind')?.value || '';
+  document.querySelectorAll('.flow-chip').forEach(c => c.setAttribute('aria-pressed', String((c.dataset.flow || '') === curKind)));
   const ioBox = $('#mov-io-summary');
   if (ioBox) {
     ioBox.innerHTML = `
-      <div class="card" style="border:1px solid #bbf7d0;background:#f0fdf4;border-radius:10px;padding:12px 14px;">
+      <div class="card${curKind === 'receita' ? ' is-active' : ''}" data-flow-card="receita" role="button" tabindex="0" title="Clique para ver somente as Entradas" style="border:1px solid #bbf7d0;background:#f0fdf4;border-radius:10px;padding:12px 14px;color:#15803d;">
         <div style="font-size:11px;font-weight:700;color:#15803d;text-transform:uppercase;">🟢 Entradas (Filtradas)</div>
         <strong style="font-size:20px;color:#15803d;display:block;margin-top:4px;">${money(totEntradas)}</strong>
       </div>
-      <div class="card" style="border:1px solid #fecaca;background:#fef2f2;border-radius:10px;padding:12px 14px;">
+      <div class="card${curKind === 'saidas' ? ' is-active' : ''}" data-flow-card="saidas" role="button" tabindex="0" title="Clique para ver somente as Saídas" style="border:1px solid #fecaca;background:#fef2f2;border-radius:10px;padding:12px 14px;color:#b91c1c;">
         <div style="font-size:11px;font-weight:700;color:#b91c1c;text-transform:uppercase;">🔴 Saídas (Custos + Despesas)</div>
         <strong style="font-size:20px;color:#b91c1c;display:block;margin-top:4px;">${money(totSaidas)}</strong>
       </div>
-      <div class="card" style="border:1px solid #bae6fd;background:#f0f9ff;border-radius:10px;padding:12px 14px;">
+      <div class="card${curKind === '' ? ' is-active' : ''}" data-flow-card="" role="button" tabindex="0" title="Clique para ver todos os lançamentos" style="border:1px solid #bae6fd;background:#f0f9ff;border-radius:10px;padding:12px 14px;color:#0369a1;">
         <div style="font-size:11px;font-weight:700;color:#0369a1;text-transform:uppercase;">🔵 Saldo (Entradas − Saídas)</div>
         <strong style="font-size:20px;color:${saldo >= 0 ? '#0369a1' : '#b91c1c'};display:block;margin-top:4px;">${money(saldo)}</strong>
       </div>
@@ -498,6 +434,13 @@ function goto(view){
   if(view==='usuarios') view='acessos-equipe';
   if(view==='dre' && typeof refreshCompleteDRE==='function') {
     setTimeout(refreshCompleteDRE, 20);
+  } else if(view==='horas-custo' && typeof refreshProductivity==='function') {
+    setTimeout(refreshProductivity, 20);
+  } else if(view==='etapas-processuais' && typeof refreshStageIntelligence==='function') {
+    setTimeout(refreshStageIntelligence, 20);
+  } else if(view==='metas-orcamento') {
+    if(typeof refreshManagement==='function') setTimeout(refreshManagement, 20);
+    if(typeof refreshPlanning==='function') setTimeout(refreshPlanning, 20);
   }
   document.querySelectorAll('.view').forEach(e=>e.classList.toggle('active',e.id===view));
   document.querySelectorAll('[data-view]').forEach(e=>{
@@ -514,7 +457,7 @@ function goto(view){
   $('#page-title').textContent=({
     painel:'Visão geral',
     lancamentos:'Novo Lançamento',
-    movimentacoes:'Movimentações Registradas',
+    movimentacoes:'Gestão de Lançamentos',
     dre:'Demonstração de resultado',
     diagnostico:'Diagnóstico Executivo',
     'saude-funil':'Saúde do Atendimento & Funil',
@@ -524,7 +467,7 @@ function goto(view){
     'acessos-equipe':'Gestão de Acessos & Equipe',
     'auditoria-logs':'Trilha de Auditoria & Compliance',
     'seguranca-conta':'Segurança da Conta & MFA',
-    cadastros:'Base de Clientes e Contratos',
+    cadastros:'Base & Contratos',
     'cadastrar-cliente':'Cadastrar Cliente',
     'novo-contrato':'Novo Contrato de Honorários',
     titulos:'Plano de contas e títulos',
@@ -597,7 +540,7 @@ function goto(view){
   if(['acessos-equipe','auditoria-logs'].includes(view)&&typeof refreshGovernance==='function')refreshGovernance();
   window.scrollTo(0,0);
 }
-document.addEventListener('click',async ev=>{const rTab=ev.target.closest('.ribbon-tab');if(rTab&&rTab.dataset.ribbonTab){goto(rTab.dataset.ribbonTab==='diagnostico'?'saude-funil':rTab.dataset.ribbonTab);return;}const nav=ev.target.closest('[data-view], [data-goto]');if(nav)goto(nav.dataset.view||nav.dataset.goto);const del=ev.target.closest('[data-delete]');if(del){ev.preventDefault();ev.stopPropagation();handleDeleteEntry(del.dataset.delete);return;}});
+document.addEventListener('click',async ev=>{const rTab=ev.target.closest('.ribbon-tab');if(rTab&&rTab.dataset.ribbonTab){goto(rTab.dataset.ribbonTab==='diagnostico'?'horas-custo':rTab.dataset.ribbonTab);return;}const nav=ev.target.closest('[data-view], [data-goto]');if(nav)goto(nav.dataset.view||nav.dataset.goto);const del=ev.target.closest('[data-delete]');if(del){ev.preventDefault();ev.stopPropagation();handleDeleteEntry(del.dataset.delete);return;}});
 $('#r-painel-cur-month')?.addEventListener('click',()=>$('#painel-month-current')?.click());
 $('#r-painel-all-months')?.addEventListener('click',()=>$('#painel-month-clear')?.click());
 $('#r-lanc-new')?.addEventListener('click',()=>{goto('lancamentos');setTimeout(()=>$('#f-data')?.focus(),80);});
@@ -605,6 +548,10 @@ $('#r-lanc-entries')?.addEventListener('click',()=>{
   goto('movimentacoes');
   setTimeout(()=>{const k=$('#entries-kind');if(k){k.value='';filterEntries();}},40);
 });
+// Filtro rápido de fluxo (chips + cards clicáveis) sincronizado com o select Fluxo / Tipo
+function setEntriesFlow(flow){const k=$('#entries-kind');if(!k)return;k.value=flow||'';filterEntries();}
+document.addEventListener('click',ev=>{const chip=ev.target.closest('.flow-chip');if(chip){setEntriesFlow(chip.dataset.flow);return;}const card=ev.target.closest('#mov-io-summary [data-flow-card]');if(card)setEntriesFlow(card.dataset.flowCard);});
+document.addEventListener('keydown',ev=>{if(ev.key!=='Enter'&&ev.key!==' ')return;const card=ev.target.closest&&ev.target.closest('#mov-io-summary [data-flow-card]');if(card){ev.preventDefault();setEntriesFlow(card.dataset.flowCard);}});
 function exportEntriesJSON(){
   if(!canWrite())return;
   const blob=new Blob([JSON.stringify({version:'0.2',entries},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');
@@ -717,9 +664,6 @@ $('#login-form')?.addEventListener('submit', async ev => {
         sessionStorage.setItem('dre_user', JSON.stringify(offlineUser));
         try { localStorage.setItem('dre_user', JSON.stringify(offlineUser)); } catch(e){}
       } else {
-        if (isDanielle || inEmail.includes('@')) {
-          throw new Error('E-mail ou senha incorretos. Verifique suas credenciais.');
-        }
         throw fetchErr;
       }
     }
@@ -734,8 +678,8 @@ $('#login-form')?.addEventListener('submit', async ev => {
       msg = 'E-mail ou senha incorretos. Verifique suas credenciais.';
     } else if (msg.includes('tentativas') || msg.includes('429')) {
       msg = 'Muitas tentativas de login. Aguarde alguns instantes antes de tentar novamente.';
-    } else {
-      msg = 'E-mail ou senha incorretos. Verifique suas credenciais.';
+    } else if (msg.includes('Failed to fetch') || msg.includes('NetworkError') || msg.includes('fetch')) {
+      msg = 'Servidor indisponível no momento. Verifique sua conexão ou se o servidor local está ativo.';
     }
     if (errorEl) errorEl.textContent = msg;
   } finally {
@@ -843,26 +787,7 @@ for(const id of ['bank-search','bank-filter'])$('#'+id)?.addEventListener('input
 
 const opts=(items,label)=>items.map(x=>`<option value="${esc(x.id)}">${esc(label(x))}</option>`).join('');
 
-const CONTRACT_SUBORIGINS = {
-  marketing: [
-    { value: 'google_ads', label: 'Google Ads (Pesquisa / Tráfego Pago)' },
-    { value: 'meta_ads', label: 'Meta Ads (Instagram / Facebook)' },
-    { value: 'site_seo', label: 'Site Institucional / Busca Orgânica (SEO)' },
-    { value: 'redes_sociais', label: 'Redes Sociais / Conteúdo Digital' },
-    { value: 'jusbrasil', label: 'Plataformas Jurídicas (Jusbrasil / Portais)' },
-    { value: 'evento_palestra', label: 'Eventos / Webinars / Palestras' },
-    { value: 'outros_mkt', label: 'Outro Canal de Marketing' }
-  ],
-  atendimento: [
-    { value: 'indicacao_cliente', label: 'Indicação de Cliente da Banca' },
-    { value: 'indicacao_parceiro', label: 'Indicação de Parceiro / Outro Advogado' },
-    { value: 'balcao_espontaneo', label: 'Balcão / Procura Espontânea (Presencial/Tel)' },
-    { value: 'carteira_antiga', label: 'Carteira Ativa / Demanda Recorrente' },
-    { value: 'networking_socios', label: 'Relacionamento Direto / Networking dos Sócios' },
-    { value: 'reativacao', label: 'Reativação de Ex-Cliente' },
-    { value: 'outros_atendimento', label: 'Outro Canal de Atendimento' }
-  ]
-};
+const CONTRACT_SUBORIGINS = window.DRE_ContractsUtils.CONTRACT_SUBORIGINS;
 
 function updateContractSuborigins() {
   const origin = $('#contract-origin')?.value || 'atendimento';
@@ -877,10 +802,7 @@ function updateContractSuborigins() {
 }
 
 function getSuboriginLabel(origin, subVal) {
-  if (!subVal) return '';
-  const all = [...(CONTRACT_SUBORIGINS.marketing || []), ...(CONTRACT_SUBORIGINS.atendimento || [])];
-  const found = all.find(s => s.value === subVal);
-  return found ? found.label : subVal;
+  return window.DRE_ContractsUtils.getSuboriginLabel(origin, subVal);
 }
 
 $('#contract-origin')?.addEventListener('change', updateContractSuborigins);
@@ -901,11 +823,7 @@ function updateContractEditSuborigins(selectedVal) {
 $('#edit-ct-origin')?.addEventListener('change', () => updateContractEditSuborigins());
 
 function formatPtDate(iso) {
-  if (!iso) return '—';
-  const s = iso.slice(0, 10);
-  const parts = s.split('-');
-  if (parts.length === 3) return `${parts[2]}/${parts[1]}/${parts[0]}`;
-  return iso;
+  return window.DRE_ContractsUtils.formatPtDate(iso);
 }
 
 function renderCustomersAndContracts() {
@@ -1304,10 +1222,10 @@ async function refreshManagement(){if(!user)return;try{
       <span style="font-size:16px;">🚀</span>
     </div>
     <div style="display:flex;align-items:baseline;gap:8px;">
-      <strong style="font-size:22px;color:#16a34a;font-weight:900;">${percent(atingPct)}</strong>
-      ${goalCents!=null?`<span class="pill" style="font-size:10px;font-weight:800;background:${atingPct>=100?'#dcfce7;color:#15803d':'#fef3c7;color:#b45309'};">${atingPct>=100?'Meta Superada':'Em Andamento'}</span>`:''}
+      <strong style="font-size:22px;color:${goalCents?'#16a34a':'#64748b'};font-weight:900;">${goalCents?percent(atingPct):'—'}</strong>
+      ${goalCents?`<span class="pill" style="font-size:10px;font-weight:800;background:${atingPct>=100?'#dcfce7;color:#15803d':'#fef3c7;color:#b45309'};">${atingPct>=100?'Meta Superada':'Em Andamento'}</span>`:'<span class="pill" style="font-size:10px;font-weight:700;background:#f1f5f9;color:#64748b;">Sem meta</span>'}
     </div>
-    <div style="font-size:11px;color:#15803d;font-weight:600;margin-top:4px;">${diffCents!=null?(diffCents>=0?'Superávit de +'+cents(diffCents):'Déficit de '+cents(diffCents)):'Sem meta cadastrada'}</div>
+    <div style="font-size:11px;color:${goalCents?(diffCents>=0?'#15803d':'#b91c1c'):'#64748b'};font-weight:600;margin-top:4px;">${goalCents?(diffCents>=0?'Superávit de +'+cents(diffCents):'Déficit de '+cents(diffCents)):'Defina uma meta para acompanhar o atingimento'}</div>
   </article>
 
   <article class="card" style="border-left:4px solid #8b5cf6;padding:14px 16px;border-radius:10px;border:1px solid #e2e8f0;border-left-width:4px;">
@@ -1335,9 +1253,9 @@ async function refreshManagement(){if(!user)return;try{
       </div>
     </div>
     <div style="display:flex;align-items:center;gap:8px;">
-      <span class="pill" style="font-size:12px;font-weight:800;background:${(varPct!=null&&varPct>=0)?'#dcfce7;color:#15803d':'#fee2e2;color:#b91c1c'};padding:6px 14px;border-radius:20px;border:1px solid ${(varPct!=null&&varPct>=0)?'#bbf7d0':'#fecaca'};">
-        ${(varPct!=null&&varPct>=0)?'▲ +':'▼ '}${percent(varPct)} de variação de faturamento
-      </span>
+      ${(!d.mes_anterior || (cur.receita_centavos===0 && old.receita_centavos===0))
+        ? `<span class="pill" style="font-size:12px;font-weight:700;background:#f1f5f9;color:#64748b;padding:6px 14px;border-radius:20px;border:1px solid #cbd5e1;">Sem comparativo anterior</span>`
+        : `<span class="pill" style="font-size:12px;font-weight:800;background:${(varPct!=null&&varPct>=0)?'#dcfce7;color:#15803d':'#fee2e2;color:#b91c1c'};padding:6px 14px;border-radius:20px;border:1px solid ${(varPct!=null&&varPct>=0)?'#bbf7d0':'#fecaca'};">${(varPct!=null&&varPct>=0)?'▲ +':'▼ '}${percent(varPct)} de variação de faturamento</span>`}
     </div>
   </div>
  `;
@@ -1402,10 +1320,15 @@ async function refreshManagement(){if(!user)return;try{
   </div>
  `:'<div style="background:#f8fafc;padding:20px;border-radius:10px;text-align:center;color:#64748b;font-size:13px;border:1px solid #e2e8f0;">Nenhum título atribuído a especialidades neste período. Utilize o formulário abaixo para classificar contratos da banca.</div>';
 
- if($('#manage-specialty')) $('#manage-specialty').innerHTML=d.especialidades.map(a=>`<option value="${esc(a)}">${esc(a)}</option>`).join('');
- if($('#manage-contract')) $('#manage-contract').innerHTML=contracts.map(c=>`<option value="${esc(c.id)}">${esc(c.label)}${d.classificacoes[c.id]?' · '+esc(d.classificacoes[c.id]):''}</option>`).join('');
+ if($('#manage-specialty')){
+  const specList=(d.especialidades&&d.especialidades.length)?d.especialidades:((typeof availableAreas!=='undefined'?availableAreas:[]).map(a=>typeof a==='string'?a:a.name).filter(Boolean));
+  $('#manage-specialty').innerHTML='<option value="">Selecione a especialidade...</option>'+specList.map(a=>`<option value="${esc(a)}">${esc(a)}</option>`).join('');
+ }
+ const classifMap=d.classificacoes||{};
+ if($('#manage-contract')) $('#manage-contract').innerHTML=contracts.map(c=>`<option value="${esc(c.id)}">${esc(c.label)}${classifMap[c.id]?' · '+esc(classifMap[c.id]):''}</option>`).join('');
  if($('#manage-target-month')) $('#manage-target-month').value||=d.mes_selecionado||month;
- if($('#manage-status')) $('#manage-status').textContent=`Classificação de integridade: ${cents(d.valores_segretados_total.sem_area_centavos)} sem área no acumulado geral. Honorários condicionais segregados: ${cents(d.valores_segretados_total.condicionais_centavos)}.`;
+ const segTotal=d.valores_segretados_total||{};
+ if($('#manage-status')) $('#manage-status').textContent=`Classificação de integridade: ${cents(segTotal.sem_area_centavos||0)} sem área no acumulado geral. Honorários condicionais segregados: ${cents(segTotal.condicionais_centavos||0)}.`;
  }catch(e){$('#manage-status').textContent='Erro na gestão de metas: '+e.message;}}
 
 $('#manage-month')?.addEventListener('change',()=>{
@@ -1413,18 +1336,33 @@ $('#manage-month')?.addEventListener('change',()=>{
  refreshManagement();
  refreshPlanning();
 });
-$('#btn-meta-cur-month')?.addEventListener('click',()=>{
- if($('#manage-month')) $('#manage-month').value='2026-10';
- if($('#plan-month')) $('#plan-month').value='2026-10';
- refreshManagement();
- refreshPlanning();
-});
-$('#btn-meta-prev-month')?.addEventListener('click',()=>{
- if($('#manage-month')) $('#manage-month').value='2026-09';
- if($('#plan-month')) $('#plan-month').value='2026-09';
- refreshManagement();
- refreshPlanning();
-});
+(()=>{
+ const now=new Date();
+ const curYm=`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`;
+ const prevDate=new Date(now.getFullYear(),now.getMonth()-1,1);
+ const prevYm=`${prevDate.getFullYear()}-${String(prevDate.getMonth()+1).padStart(2,'0')}`;
+ const fmtPt=(dt)=>{const m=dt.toLocaleDateString('pt-BR',{month:'short'}).replace('.','');return m.charAt(0).toUpperCase()+m.slice(1)+'/'+dt.getFullYear();};
+ const curBtn=$('#btn-meta-cur-month');
+ const prevBtn=$('#btn-meta-prev-month');
+ if(curBtn){
+  curBtn.textContent=fmtPt(now);
+  curBtn.addEventListener('click',()=>{
+   if($('#manage-month')) $('#manage-month').value=curYm;
+   if($('#plan-month')) $('#plan-month').value=curYm;
+   refreshManagement();
+   refreshPlanning();
+  });
+ }
+ if(prevBtn){
+  prevBtn.textContent=fmtPt(prevDate);
+  prevBtn.addEventListener('click',()=>{
+   if($('#manage-month')) $('#manage-month').value=prevYm;
+   if($('#plan-month')) $('#plan-month').value=prevYm;
+   refreshManagement();
+   refreshPlanning();
+  });
+ }
+})();
 $('#btn-meta-goto-target')?.addEventListener('click',()=>{
  $('#card-form-target')?.scrollIntoView({behavior:'smooth'});
  setTimeout(()=>$('#manage-target-value')?.focus(),300);
@@ -1567,7 +1505,7 @@ async function refreshProductivity(){if(!user)return;try{
           <th style="padding:10px 14px;color:var(--brand-navy,#010E38);font-weight:800;text-align:center;min-width:145px;white-space:nowrap;">Horas e Minutos Alocados</th>
           <th style="padding:10px 14px;color:var(--brand-navy,#010E38);font-weight:800;text-align:right;min-width:120px;white-space:nowrap;">Custo das Horas</th>
           <th style="padding:10px 14px;color:var(--brand-navy,#010E38);font-weight:800;text-align:right;min-width:130px;white-space:nowrap;">Receita Indicativa</th>
-          <th style="padding:10px 14px;color:var(--brand-navy,#010E38);font-weight:800;text-align:center;min-width:110px;white-space:nowrap;">Margem Candidata</th>
+          <th style="padding:10px 14px;color:var(--brand-navy,#010E38);font-weight:800;text-align:center;min-width:110px;white-space:nowrap;">Margem Realizada</th>
           <th style="padding:10px 14px;color:var(--brand-navy,#010E38);font-weight:800;text-align:center;min-width:195px;white-space:nowrap;">Diagnóstico Operacional</th>
         </tr>
       </thead>
@@ -1575,13 +1513,14 @@ async function refreshProductivity(){if(!user)return;try{
         ${(d?.contracts||[]).map((x,idx)=>{
           const margin=x.candidate_margin_pct;
           let marginBadge='<span class="pill" style="background:#f1f5f9;color:#64748b;font-weight:700;">ND</span>';
-          if(margin!==null){
-            if(margin>=50){
-              marginBadge=`<span class="pill" style="background:#dcfce7;color:#15803d;font-weight:800;white-space:nowrap;">+${margin}%</span>`;
-            } else if(margin>=20){
-              marginBadge=`<span class="pill" style="background:#fef3c7;color:#b45309;font-weight:800;white-space:nowrap;">+${margin}%</span>`;
+          if(margin!==null && margin!==undefined && Number.isFinite(Number(margin))){
+            const mNum=Number(margin);
+            if(mNum>=50){
+              marginBadge=`<span class="pill" style="background:#dcfce7;color:#15803d;font-weight:800;white-space:nowrap;">+${mNum}%</span>`;
+            } else if(mNum>=20){
+              marginBadge=`<span class="pill" style="background:#fef3c7;color:#b45309;font-weight:800;white-space:nowrap;">+${mNum}%</span>`;
             } else {
-              marginBadge=`<span class="pill" style="background:#fee2e2;color:#b91c1c;font-weight:800;white-space:nowrap;">${margin}%</span>`;
+              marginBadge=`<span class="pill" style="background:#fee2e2;color:#b91c1c;font-weight:800;white-space:nowrap;">${mNum}%</span>`;
             }
           }
           const alertBadge=x.possible_double_counting 
@@ -2041,13 +1980,20 @@ async function refreshTimeStudioAdmin(){
     `;
    }else{
     invitesContainer.innerHTML=validInvites.map(inv=>{
+     const expMs = inv.expires_at ? Date.parse(String(inv.expires_at).replace(' ', 'T')) : 0;
+     const isExpired = expMs > 0 && expMs < Date.now();
+     const isActive = (inv.status==='ATIVO' || inv.status==='PENDING') && !isExpired;
      let stBadge='';
-     if(inv.status==='ATIVO') stBadge='<span class="pill pill-success" style="font-size:10px;font-weight:700;">Ativo (48h)</span>';
-     else if(inv.status==='USADO') stBadge='<span class="pill pill-info" style="font-size:10px;font-weight:700;">Já Cadastrado</span>';
+     if(isActive) stBadge='<span class="pill pill-success" style="font-size:10px;font-weight:700;background:#dcfce7;color:#15803d;">Ativo (7 dias)</span>';
+     else if(inv.status==='USADO') stBadge='<span class="pill pill-info" style="font-size:10px;font-weight:700;background:#e0f2fe;color:#0369a1;">Já Cadastrado</span>';
      else stBadge='<span class="pill" style="background:#fee2e2;color:#b91c1c;font-size:10px;font-weight:700;">Expirado</span>';
 
      const invId = inv.id || inv.token || '';
      const name = inv.professional_name || 'Profissional';
+     const fullUrl = window.location.origin + (inv.invite_url || ('/timestudio/?invite=' + (inv.token || '')));
+     const mailSubj = 'Convite de Acesso ao Time Studio';
+     const mailBody = `Olá, ${name}!\n\nSegue o seu link de acesso ao Time Studio para apontamento de horas:\n${fullUrl}\n\nLink de uso único, válido por 7 dias.`;
+     const mailtoHref = `mailto:${encodeURIComponent(inv.email||'')}?subject=${encodeURIComponent(mailSubj)}&body=${encodeURIComponent(mailBody)}`;
 
      return `
       <div class="ts-invite-row" style="display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-bottom:1px solid #f1f5f9;font-size:12px;gap:8px;">
@@ -2055,8 +2001,9 @@ async function refreshTimeStudioAdmin(){
         <strong class="ts-invite-name" style="display:block;font-size:12.5px;color:#0f172a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(name)}</strong>
         <span class="ts-invite-email" style="font-size:11px;color:#64748b;">${esc(inv.email)}</span>
        </div>
-       <div style="display:flex;align-items:center;gap:8px;">
+       <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
         ${stBadge}
+        ${isActive ? `<button type="button" class="btn secondary" data-copy-invite="${esc(fullUrl)}" title="Copiar link do convite" style="padding:3px 8px;font-size:11px;min-height:26px;">📋 Copiar</button><a href="${mailtoHref}" class="btn secondary" title="Enviar convite pelo seu app de e-mail" style="padding:3px 8px;font-size:11px;min-height:26px;text-decoration:none;display:inline-flex;align-items:center;">✉️ Enviar</a>` : ''}
         <button type="button" class="btn btn-outline-danger" data-del-invite="${esc(invId)}" data-invite-name="${esc(name)}" title="Excluir / Revogar este convite" style="padding:3px 8px;font-size:11px;min-height:26px;border-radius:6px;border:1px solid #fecaca;background:#fff;color:#dc2626;cursor:pointer;display:inline-flex;align-items:center;gap:4px;transition:all 0.15s;" onmouseover="this.style.background='#fef2f2'" onmouseout="this.style.background='#fff'">
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
           <span>Excluir</span>
@@ -2074,6 +2021,12 @@ async function refreshTimeStudioAdmin(){
 
 // Global click delegation for Approvals
 document.addEventListener('click',async ev=>{
+ const btnCopyInv=ev.target.closest('[data-copy-invite]');
+ if(btnCopyInv){
+  const u=btnCopyInv.dataset.copyInvite;
+  if(u) navigator.clipboard?.writeText(u).then(()=>showToast('✓ Link do convite copiado!','success'));
+  return;
+ }
  const btnDelInvite=ev.target.closest('[data-del-invite]');
  if(btnDelInvite&&canWrite()){
   const invId=btnDelInvite.dataset.delInvite;
@@ -2146,7 +2099,7 @@ $('#ts-invite-form')?.addEventListener('submit', async ev => {
   const originalText = submitBtn ? submitBtn.innerHTML : '';
   if (submitBtn) {
     submitBtn.disabled = true;
-    submitBtn.innerHTML = '<span>⏳ Gerando link...</span>';
+    submitBtn.innerHTML = '<span>⏳ Gerando e enviando...</span>';
   }
   try {
     const res = await api('/timestudio/invites', {
@@ -2155,14 +2108,36 @@ $('#ts-invite-form')?.addEventListener('submit', async ev => {
     });
     const invitePath = (res && res.invite_url) ? res.invite_url : ('/timestudio/?invite=' + (res?.token || profId));
     const fullUrl = window.location.origin + invitePath;
+    const profName = res?.professional_name || ($('#ts-invite-pro')?.selectedOptions?.[0]?.textContent || 'Advogado(a)');
     const resultBox = $('#ts-invite-result');
     const linkInput = $('#ts-invite-link-input');
+    const statusBox = $('#ts-invite-email-status');
+    const mailtoBtn = $('#btn-ts-send-mailto');
+    const waBtn = $('#btn-ts-send-whatsapp');
+
     if (linkInput) linkInput.value = fullUrl;
+    if (statusBox) {
+      if (res?.email_sent) {
+        statusBox.style.background = '#dcfce7';
+        statusBox.style.color = '#15803d';
+        statusBox.textContent = `✓ E-mail de convite disparado automaticamente para ${email} (${res.email_method === 'resend' ? 'Resend' : res.email_method === 'smtp' ? 'SMTP' : 'Servidor'})`;
+      } else {
+        statusBox.style.background = '#fef3c7';
+        statusBox.style.color = '#92400e';
+        const reason = res?.email_error ? ` Motivo: ${res.email_error}` : '';
+        statusBox.textContent = `⚠️ Link ativo criado, mas o envio automático não disparou.${reason} Use "Enviar E-mail" ou "WhatsApp" abaixo, ou configure um Token Resend / SMTP.`;
+      }
+    }
+    const mailSubj = `Convite de Acesso ao Time Studio`;
+    const mailBody = `Olá, ${profName}!\n\nSegue o seu link de acesso ao Time Studio para apontamento de horas:\n${fullUrl}\n\nLink de uso único, válido por 7 dias.`;
+    if (mailtoBtn) mailtoBtn.href = `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent(mailSubj)}&body=${encodeURIComponent(mailBody)}`;
+    if (waBtn) waBtn.href = `https://wa.me/?text=${encodeURIComponent(mailBody)}`;
+
     if (resultBox) {
       resultBox.style.display = 'block';
       resultBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
-    showToast('✓ Link de convite do Time Studio gerado com sucesso!', 'success');
+    showToast(res?.email_sent ? `✓ Convite gerado e enviado para ${email}!` : '✓ Link de convite gerado! Use Copiar, E-mail ou WhatsApp.', res?.email_sent ? 'success' : 'info');
     await refreshTimeStudioAdmin();
   } catch(err) {
     showToast('Erro ao gerar convite: ' + err.message, 'error');
@@ -2171,6 +2146,43 @@ $('#ts-invite-form')?.addEventListener('submit', async ev => {
       submitBtn.disabled = false;
       submitBtn.innerHTML = originalText;
     }
+  }
+});
+
+$('#ts-mail-config-box')?.addEventListener('toggle', async (ev) => {
+  if (!ev.target.open) return;
+  try {
+    const cfg = await api('/timestudio/mail-config');
+    if ($('#mc-smtp-host') && cfg.smtp_host) $('#mc-smtp-host').value = cfg.smtp_host;
+    if ($('#mc-smtp-port') && cfg.smtp_port) $('#mc-smtp-port').value = cfg.smtp_port;
+    if ($('#mc-smtp-user') && cfg.smtp_user) $('#mc-smtp-user').value = cfg.smtp_user;
+    if ($('#mc-status')) {
+      $('#mc-status').textContent = cfg.has_resend
+        ? `Token Resend ativo (${cfg.resend_hint})`
+        : (cfg.has_smtp_pass ? `SMTP configurado (${cfg.smtp_host})` : 'Nenhum token/SMTP salvo');
+    }
+  } catch {}
+});
+$('#btn-save-mail-config')?.addEventListener('click', async () => {
+  const st = $('#mc-status');
+  try {
+    if (st) st.textContent = 'Salvando...';
+    const r = await api('/timestudio/mail-config', {
+      method: 'POST',
+      body: JSON.stringify({
+        resend_api_key: ($('#mc-resend-key')?.value || '').trim(),
+        smtp_host: ($('#mc-smtp-host')?.value || '').trim(),
+        smtp_port: Number($('#mc-smtp-port')?.value || 465),
+        smtp_user: ($('#mc-smtp-user')?.value || '').trim(),
+        smtp_pass: $('#mc-smtp-pass')?.value || '',
+      })
+    });
+    if ($('#mc-resend-key')) $('#mc-resend-key').value = '';
+    if ($('#mc-smtp-pass')) $('#mc-smtp-pass').value = '';
+    if (st) st.textContent = r.has_resend ? '✓ Token Resend salvo!' : (r.has_smtp ? '✓ SMTP salvo!' : '✓ Configuração salva.');
+    showToast('✓ Configuração de envio salva com sucesso!', 'success');
+  } catch (err) {
+    if (st) st.textContent = 'Erro: ' + err.message;
   }
 });
 
@@ -2210,7 +2222,7 @@ $('#ts-filter-status')?.addEventListener('change',refreshTimeStudioAdmin);
 $('#btn-refresh-approvals')?.addEventListener('click',refreshTimeStudioAdmin);
 
 $('#prod-month')?.addEventListener('change',refreshProductivity);
-$('#btn-prod-cur-month')?.addEventListener('click',()=>{if($('#prod-month')){$('#prod-month').value='2026-10';refreshProductivity();}});
+$('#btn-prod-cur-month')?.addEventListener('click',()=>{if($('#prod-month')){const dt=new Date();$('#prod-month').value=`${dt.getFullYear()}-${String(dt.getMonth()+1).padStart(2,'0')}`;refreshProductivity();}});
 $('#btn-prod-all-months')?.addEventListener('click',()=>{if($('#prod-month')){$('#prod-month').value='';refreshProductivity();}});
 $('#btn-prod-goto-log')?.addEventListener('click',()=>{document.getElementById('prod-forms-container')?.scrollIntoView({behavior:'smooth'});$('#prod-minutes')?.focus();});
 $('#prod-prof-form')?.addEventListener('submit', async e => {
@@ -2648,7 +2660,7 @@ async function refreshPlanning(){if(!user)return;try{
   </div>
  `).join(''):'<div style="background:#f8fafc;padding:16px;border-radius:10px;text-align:center;color:#64748b;font-size:13px;border:1px solid #e2e8f0;">Sem custos indiretos declarados para este mês.</div>';
 
- $('#plan-status').textContent=data.warnings.join(' ');
+ $('#plan-status').textContent=(data?.warnings||[]).join(' ');
  }catch(err){$('#plan-status').textContent='Erro no planejamento de capacidade: '+err.message;}}
 
 $('#plan-capacity-form')?.addEventListener('submit',async e=>{e.preventDefault();if(!canWrite())return;try{await api('/planning/capacity',{method:'POST',body:JSON.stringify({professional_id:$('#plan-prof').value,month:$('#manage-month')?.value||$('#plan-month')?.value||'2026-10',available_minutes:Number($('#plan-available').value)})});await refreshPlanning();}catch(err){$('#plan-status').textContent=err.message;}});
@@ -2717,34 +2729,41 @@ async function refreshGovernance(){
   };
   const listEl=$('#gov-users');
   if(listEl){
-   listEl.innerHTML=users.length?users.map(u=>{
+   const myEmail=(user?.email||'').toLowerCase();
+   const hasOthers=users.some(u=>(u.email||'').toLowerCase()!==myEmail);
+   const headerBar=hasOthers?`<div style="display:flex;justify-content:flex-end;margin-bottom:10px;"><button type="button" id="btn-purge-other-users" class="btn secondary" style="padding:5px 12px;font-size:12px;min-height:32px;color:#b91c1c;border-color:#fca5a5;background:#fef2f2;font-weight:700;">🧹 Limpar Outros Acessos (${users.filter(u=>(u.email||'').toLowerCase()!==myEmail).length})</button></div>`:'';
+   listEl.innerHTML=users.length?(headerBar+users.map(u=>{
     const emailLower = (u.email || '').toLowerCase();
-    const isSupport = u.role === 'support' || emailLower.includes('vendamais') || emailLower.includes('grupovendamais') || emailLower === 'admin@vendamaistech.com.br';
+    const isMe = emailLower === myEmail;
+    const isSupport = u.role === 'support' || emailLower === 'admin@vendamaistech.com.br';
     let meta;
-    let subtitle = 'Acesso da Banca Jurídica';
+    let subtitle = u.office_name || 'Acesso da Banca Jurídica';
     let avatarBg = 'var(--brand-navy,#010E38)';
     if (isSupport) {
       meta = {label:'🛠️ Suporte Técnico (Não Sócio)',badge:'background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;'};
       subtitle = 'Suporte Técnico Venda+ Tech · Não Sócio';
       avatarBg = '#0284c7';
-    } else if (emailLower === 'danielle.braatz@hotmail.com' || emailLower.includes('almeidabraatz')) {
-      meta = {label:'👑 Administrador · Sócia Titular',badge:'background:#fef3c7;color:#92400e;border:1px solid #fde68a;'};
-      subtitle = 'Sócia Titular · Almeida Braatz Advocacia';
+    } else if (u.role === 'admin') {
+      meta = {label:'👑 Administrador · Sócio Titular',badge:'background:#fef3c7;color:#92400e;border:1px solid #fde68a;'};
     } else {
       meta = roleBadges[u.role]||{label:u.role,badge:'background:#f1f5f9;color:#475569;'};
     }
     const initial=(u.email||'U').charAt(0).toUpperCase();
-    return `<div style="display:flex;align-items:center;justify-content:space-between;padding:12px 14px;background:#fff;border:1px solid #e2e8f0;border-radius:8px;box-shadow:0 1px 2px rgba(0,0,0,0.03);">
-     <div style="display:flex;align-items:center;gap:10px;">
-      <span style="width:34px;height:34px;border-radius:50%;background:${avatarBg};color:#fff;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;">${esc(initial)}</span>
-      <div>
-       <strong style="font-size:13px;color:var(--brand-navy,#010E38);display:block;">${esc(u.email)}</strong>
+    const delBtn=!isMe?`<button type="button" class="btn secondary" data-del-gov-user="${esc(u.email)}" title="Revogar e remover este acesso" style="padding:4px 10px;font-size:11.5px;min-height:28px;color:#dc2626;border-color:#fecaca;background:#fff;">🗑️ Revogar</button>`:'<span class="pill" style="font-size:10.5px;background:#f0fdf4;color:#15803d;font-weight:700;">Sua Conta</span>';
+    return `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:12px 14px;background:#fff;border:1px solid #e2e8f0;border-radius:8px;box-shadow:0 1px 2px rgba(0,0,0,0.03);">
+     <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+      <span style="width:34px;height:34px;border-radius:50%;background:${avatarBg};color:#fff;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;flex-shrink:0;">${esc(initial)}</span>
+      <div style="min-width:0;">
+       <strong style="font-size:13px;color:var(--brand-navy,#010E38);display:block;word-break:break-all;">${esc(u.email)}</strong>
        <span style="font-size:11px;color:#64748b;">${esc(subtitle)}</span>
       </div>
      </div>
-     <span style="font-size:11.5px;font-weight:700;padding:4px 10px;border-radius:20px;${meta.badge}">${esc(meta.label)}</span>
+     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+      <span style="font-size:11.5px;font-weight:700;padding:4px 10px;border-radius:20px;${meta.badge}">${esc(meta.label)}</span>
+      ${delBtn}
+     </div>
     </div>`;
-   }).join(''):'<p class="muted">Nenhum outro usuário cadastrado para esta banca.</p>';
+   }).join('')):'<p class="muted">Nenhum outro usuário cadastrado para esta banca.</p>';
   }
   const auditEl=$('#gov-audit');
   if(auditEl){
@@ -2758,29 +2777,76 @@ async function refreshGovernance(){
 $('#gov-user-form')?.addEventListener('submit',async e=>{
  e.preventDefault();if(user?.role!=='admin'||mobile())return;
  const statusEl=$('#gov-status');
- if(statusEl){statusEl.style.color='var(--brand-navy,#010E38)';statusEl.textContent='Cadastrando colaborador...';}
+ const emVal=($('#gov-email')?.value||'').trim();
+ const pwVal=$('#gov-password')?.value||'';
+ const roleVal=$('#gov-role')?.value||'viewer';
+ if(statusEl){statusEl.style.color='var(--brand-navy,#010E38)';statusEl.textContent='Cadastrando colaborador e disparando e-mail...';}
  try{
-  await api('/governance/users',{method:'POST',body:JSON.stringify({email:$('#gov-email').value,password:$('#gov-password').value,role:$('#gov-role').value})});
+  const res=await api('/governance/users',{method:'POST',body:JSON.stringify({email:emVal,password:pwVal,role:roleVal})});
   e.target.reset();
-  if(statusEl){statusEl.style.color='#16a34a';statusEl.textContent='Usuário cadastrado com sucesso!';}
   await refreshGovernance();
-  setTimeout(()=>{
-   switchGovTab('tab-usuarios-ativos');
-   if(statusEl) statusEl.textContent='';
-  },900);
+  if(statusEl){
+   if(res?.email_sent){
+    statusEl.style.color='#16a34a';
+    statusEl.textContent=`✓ Usuário cadastrado e e-mail com senha temporária enviado para ${emVal}!`;
+    setTimeout(()=>{switchGovTab('tab-usuarios-ativos');if(statusEl)statusEl.textContent='';},1800);
+   }else{
+    const subj='Seu acesso ao DRE Jurídico';
+    const bodyTxt=`Olá!\n\nSeu acesso ao DRE Jurídico foi liberado:\nLink: ${window.location.origin}/\nE-mail: ${emVal}\nSenha temporária: ${pwVal}\n\nPor segurança, altere sua senha após o primeiro acesso.`;
+    const mailHref=`mailto:${encodeURIComponent(emVal)}?subject=${encodeURIComponent(subj)}&body=${encodeURIComponent(bodyTxt)}`;
+    statusEl.style.color='#92400e';
+    statusEl.innerHTML=`<div style="background:#fef3c7;border:1px solid #fde68a;padding:10px 12px;border-radius:8px;display:flex;flex-direction:column;gap:8px;">
+      <span>⚠️ <strong>Usuário cadastrado</strong>, mas o disparo automático não foi enviado.${res?.email_error?` Motivo: ${esc(res.email_error)}`:''}</span>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a href="${mailHref}" class="btn secondary" style="padding:5px 12px;font-size:12px;min-height:30px;text-decoration:none;">✉️ Enviar E-mail Agora</a>
+        <button type="button" class="btn secondary" id="btn-copy-gov-creds" style="padding:5px 12px;font-size:12px;min-height:30px;">📋 Copiar Credenciais</button>
+      </div>
+    </div>`;
+    $('#btn-copy-gov-creds')?.addEventListener('click',()=>{
+     navigator.clipboard?.writeText(bodyTxt).then(()=>showToast('✓ Credenciais copiadas!','success'));
+    });
+   }
+  }
  }catch(err){
   if(statusEl){statusEl.style.color='#dc2626';statusEl.textContent='Erro ao cadastrar: '+err.message;}
+ }
+});
+document.addEventListener('click',async ev=>{
+ const btnDel=ev.target.closest('[data-del-gov-user]');
+ if(btnDel&&user?.role==='admin'&&!mobile()){
+  const targetEmail=btnDel.dataset.delGovUser;
+  if(!targetEmail||!confirm(`Deseja revogar e excluir o acesso de "${targetEmail}"?`))return;
+  try{
+   btnDel.disabled=true;
+   await api(`/governance/users/${encodeURIComponent(targetEmail)}`,{method:'DELETE'});
+   showToast(`✓ Acesso de ${targetEmail} revogado.`,'success');
+   await refreshGovernance();
+  }catch(err){showToast('Erro ao revogar: '+err.message,'error');btnDel.disabled=false;}
+  return;
+ }
+ const btnPurge=ev.target.closest('#btn-purge-other-users');
+ if(btnPurge&&user?.role==='admin'&&!mobile()){
+  if(!confirm('Deseja limpar TODOS os outros acessos de usuários, mantendo apenas a sua conta administradora atual?'))return;
+  try{
+   btnPurge.disabled=true;
+   await api('/governance/users/purge-others',{method:'POST'});
+   showToast('✓ Todos os acessos secundários foram removidos!','success');
+   await refreshGovernance();
+  }catch(err){showToast('Erro ao limpar acessos: '+err.message,'error');btnPurge.disabled=false;}
  }
 });
 $('#gov-export')?.addEventListener('click',async()=>{
  if(user?.role!=='admin'||mobile())return;
  try{
-  const r=await fetch('/api/governance/export/entries.csv',{headers:{Authorization:'Bearer '+token}});
-  if(!r.ok)throw Error('Falha ao exportar');
-  const blob=await r.blob();
+  const auditData=await api('/governance/audit');
+  const logs=Array.isArray(auditData)?auditData:(auditData?.logs||[]);
+  const escCsv=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
+  const rows=[['Horário','Responsável','Operação','Alvo'].map(escCsv).join(';')];
+  logs.forEach(l=>rows.push([l.created_at||l.timestamp||'',l.actor||l.user_email||'',l.action||l.operation||'',l.target||l.entity||''].map(escCsv).join(';')));
+  const blob=new Blob(['\ufeff'+rows.join('\n')],{type:'text/csv;charset=utf-8;'});
   const url=URL.createObjectURL(blob);
   const a=document.createElement('a');
-  a.href=url;a.download='lancamentos-dre-juridico.csv';a.click();
+  a.href=url;a.download='trilha-auditoria-dre-juridico.csv';a.click();
   setTimeout(()=>URL.revokeObjectURL(url),2000);
  }catch(err){
   const st=$('#gov-status');if(st)st.textContent=err.message;
@@ -2948,10 +3014,13 @@ $('#session-revoke')?.addEventListener('click', async () => {
 
 // V2.2: feedback unificado de carregamento e erros para requisicoes autenticadas.
 let pendingRequests22=0;
+let feedbackTimer22=null;
 function requestFeedback22(message='', error=false) {
   const box = document.getElementById('request-feedback');
   if (!box) return;
+  if (feedbackTimer22) { clearTimeout(feedbackTimer22); feedbackTimer22 = null; }
   if (!message) {
+    box.classList.remove('error');
     box.hidden = true;
     return;
   }
@@ -2967,10 +3036,10 @@ function requestFeedback22(message='', error=false) {
   </div>`;
   box.classList.toggle('error', error);
   if (!error) {
-    setTimeout(() => {
+    feedbackTimer22 = setTimeout(() => {
       const b = document.getElementById('request-feedback');
       if (b && !b.classList.contains('error')) b.hidden = true;
-    }, 4000);
+    }, 3500);
   }
 }
 const originalApi22=api;
@@ -3092,36 +3161,11 @@ async function refreshNatures() {
 }
 
 function getEffectiveNatureOperationType(kind) {
-  return kind || 'receita';
+  return window.DRE_NaturesUtils.getEffectiveNatureOperationType(kind);
 }
 
 function renderNatureOptionsHtml(naturesList, selectedId, placeholder = 'Selecione a natureza...') {
-  if (!naturesList || !naturesList.length) {
-    return `<option value="">${placeholder}</option>`;
-  }
-
-  // Agrupar por grupo DRE (ex: G01 - Receitas Brutas)
-  const groupsMap = new Map();
-  naturesList.forEach(n => {
-    const gKey = n.group_id || 'OUTROS';
-    const gName = n.group_name ? `${n.group_code || n.group_id} - ${n.group_name}` : (n.group_code || n.group_id || 'Outros');
-    if (!groupsMap.has(gKey)) {
-      groupsMap.set(gKey, { label: gName, items: [] });
-    }
-    groupsMap.get(gKey).items.push(n);
-  });
-
-  let html = `<option value="">${placeholder}</option>`;
-  for (const [_, grp] of groupsMap.entries()) {
-    grp.items.sort((a, b) => (a.code || '').localeCompare(b.code || '', undefined, { numeric: true }));
-    const opts = grp.items.map(n => {
-      const isSel = n.id === selectedId ? 'selected' : '';
-      const customTag = n.is_system_default === 0 ? ' [Escritório]' : '';
-      return `<option value="${esc(n.id)}" ${isSel}>${esc(n.code)} · ${esc(n.name)}${customTag}</option>`;
-    }).join('');
-    html += `<optgroup label="${esc(grp.label)}">${opts}</optgroup>`;
-  }
-  return html;
+  return window.DRE_NaturesUtils.renderNatureOptionsHtml(naturesList, selectedId, placeholder, esc);
 }
 
 function populateNatureSelects() {
@@ -3190,7 +3234,9 @@ function openQuickSubModal(natureId, targetSelectId) {
   activeQuickTargetSelect = targetSelectId;
   const infoEl = $('#quick-sub-parent-info');
   if (infoEl) {
-    infoEl.innerHTML = `Vinculada à Natureza: <strong>${esc(nature.code)} · ${esc(nature.name)}</strong> (${esc(nature.group_name)})`;
+    const grpObj = (dreGroups || []).find(g => g.id === nature.group_id || g.code === nature.group_code);
+    const grpLabel = nature.group_name || grpObj?.name || '';
+    infoEl.innerHTML = `Vinculada à Natureza: <strong>${esc(nature.code)} · ${esc(nature.name)}</strong>${grpLabel ? ` (${esc(grpLabel)})` : ''}`;
   }
   const inputEl = $('#quick-sub-input');
   if (inputEl) inputEl.value = '';
@@ -3270,7 +3316,6 @@ const DEFAULT_SYSTEM_AREAS = [
   { name: 'Ambiental', is_custom: false },
   { name: 'Consultivo Cível & Imobiliário', is_custom: false },
   { name: 'Trabalhista Patronal', is_custom: false },
-  { name: 'Direito Tributário', is_custom: false },
   { name: 'Outros', is_custom: false }
 ];
 
@@ -3403,7 +3448,8 @@ function renderNaturesTable() {
     if (groupFilter && n.group_id !== groupFilter) return false;
     if (typeFilter && n.operation_type !== typeFilter) return false;
     if (q) {
-      const text = [n.code, n.name, n.description || '', n.group_name].join(' ').toLowerCase();
+      const grpObj = (dreGroups || []).find(g => g.id === n.group_id || g.code === n.group_code);
+      const text = [n.code, n.name, n.description || '', n.group_name || grpObj?.name || ''].join(' ').toLowerCase();
       if (!text.includes(q)) return false;
     }
     return true;
@@ -3452,7 +3498,7 @@ function renderNaturesTable() {
     }
 
     const actions = canWrite() ? `
-      <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;justify-content:center;">
+      <div style="display:flex;gap:4px;flex-wrap:nowrap;align-items:center;justify-content:center;">
         <button type="button" class="btn-action edit" data-edit-nature="${esc(n.id)}" title="Editar dados da natureza">
           <span>✏️</span> Editar
         </button>
@@ -3465,10 +3511,14 @@ function renderNaturesTable() {
       </div>
     ` : '<span class="muted" style="font-size:12px;">Consulta</span>';
 
+    const grpObj = (dreGroups || []).find(g => g.id === n.group_id || g.code === n.group_code);
+    const gCode = n.group_code || grpObj?.code || '';
+    const gName = n.group_name || grpObj?.name || 'Sem grupo DRE';
+
     return `
       <tr>
         <td><strong>${esc(n.code)}</strong></td>
-        <td><small class="muted">${esc(n.group_code)}</small> ${esc(n.group_name)}</td>
+        <td><small class="muted">${esc(gCode)}</small> ${esc(gName)}</td>
         <td>
           <strong>${esc(n.name)}</strong>
           ${n.description ? `<br><small class="muted">${esc(n.description)}</small>` : ''}
@@ -3809,32 +3859,7 @@ const GROUP_COMPATIBLE_TYPES = {
 };
 
 function getNextNatureCode(groupId) {
-  if (!groupId) return '';
-  const prefixNum = groupId.replace(/^G/, '').padStart(2, '0');
-  const prefix = prefixNum + '.';
-  const existingCodes = new Set((operationNatures || []).map(n => (n.code || '').trim()));
-
-  let maxSeq = 0;
-  (operationNatures || []).forEach(n => {
-    const code = (n.code || '').trim();
-    if (code.startsWith(prefix)) {
-      const suffix = code.slice(prefix.length);
-      const num = parseInt(suffix, 10);
-      if (!isNaN(num) && num > maxSeq) {
-        maxSeq = num;
-      }
-    }
-  });
-
-  let candidateNum = maxSeq + 1;
-  while (candidateNum < 1000) {
-    const candidateCode = `${prefix}${String(candidateNum).padStart(2, '0')}`;
-    if (!existingCodes.has(candidateCode)) {
-      return candidateCode;
-    }
-    candidateNum++;
-  }
-  return `${prefix}01`;
+  return window.DRE_NaturesUtils.getNextNatureCode(groupId, operationNatures);
 }
 
 function updateNatureCodeSuggestion(source = 'auto') {
@@ -4115,214 +4140,11 @@ $('#area-page-form')?.addEventListener('submit', async ev => {
 // Módulo de Inteligência e Sincronização DRE (CPC 00 / OAB)
 // ==========================================
 function calculateDREFromEntries(entriesList, targetMonth, contractsList = []) {
-  const isPurged = localStorage.getItem('dre_base_purged_flag') === 'true';
-  const list = isPurged ? [] : (Array.isArray(entriesList) ? entriesList : []);
-  
-  const filtered = targetMonth 
-    ? list.filter(e => e.data && e.data.startsWith(targetMonth))
-    : list;
-
-  let recBruta = 0;
-  let deducoes = 0;
-  let custos = 0;
-  let despPessoal = 0;
-  let despComercial = 0;
-  let despTecnologia = 0;
-  let despAdmin = 0;
-  let despOutras = 0;
-  let resFinanceiro = 0;
-  let tribLucro = 0;
-  let patrimonialTotal = 0;
-  const patrimoniaisItens = [];
-
-  for (const e of filtered) {
-    const v = Number(e.valor) || 0;
-    const t = (e.tipo || '').toLowerCase();
-    const d = (e.descricao || '').toLowerCase();
-    const n = (e.nature_id || '').toLowerCase();
-
-    if (t === 'receita') {
-      recBruta += v;
-    } else if (t === 'deducao') {
-      deducoes += v;
-    } else if (t === 'custo') {
-      custos += v;
-    } else if (t === 'despesa') {
-      if (d.includes('software') || d.includes('tecnologia') || d.includes('sistema') || d.includes('ti') || n.includes('soft') || n.includes('tec')) {
-        despTecnologia += v;
-      } else if (d.includes('pessoal') || d.includes('equipe') || d.includes('folha') || d.includes('salário') || d.includes('pró-labore') || n.includes('folha') || n.includes('pessoal')) {
-        despPessoal += v;
-      } else if (d.includes('comercial') || d.includes('marketing') || d.includes('ads') || d.includes('anúncio') || d.includes('oab') || n.includes('mkt')) {
-        despComercial += v;
-      } else if (d.includes('aluguel') || d.includes('condomínio') || d.includes('admin') || d.includes('contador') || n.includes('admin')) {
-        despAdmin += v;
-      } else {
-        despAdmin += v;
-      }
-    } else if (t === 'patrimonial') {
-      patrimonialTotal += v;
-      patrimoniaisItens.push(e);
-    }
-  }
-
-  const recLiquida = Math.max(0, recBruta - deducoes);
-  const resBruto = recLiquida - custos;
-  const totalDesp = despPessoal + despComercial + despTecnologia + despAdmin + despOutras;
-  const resOperacionalEbit = resBruto - totalDesp;
-  const lair = resOperacionalEbit + resFinanceiro;
-  const resLiquido = lair - tribLucro;
-  const margemLiqPct = recLiquida > 0 ? (resLiquido / recLiquida) * 100 : 0;
-
-  const cList = Array.isArray(contractsList) ? contractsList : [];
-  const activeContracts = targetMonth
-    ? cList.filter(c => {
-        const s = c.signed_date || (c.created_at ? c.created_at.slice(0, 7) : '');
-        return s.startsWith(targetMonth);
-      })
-    : cList;
-
-  const isMkt = c => {
-    if (c.origin === 'marketing' || c.origin === 'mkt') return true;
-    if (c.origin === 'atendimento' || c.origin === 'desk') return false;
-    const l = (c.label || '').toLowerCase();
-    return l.includes('marketing') || l.includes('ads') || l.includes('mkt') || l.includes('seo') || l.includes('tech');
-  };
-
-  const mktContr = activeContracts.filter(isMkt);
-  const deskContr = activeContracts.filter(c => !isMkt(c));
-  const countMkt = mktContr.length;
-  const countDesk = deskContr.length;
-  const totalContr = activeContracts.length;
-
-  const cacUnit = countMkt > 0 ? (despComercial / countMkt) : 0;
-  const cacPct = recLiquida > 0 ? (despComercial / recLiquida) * 100 : 0;
-
-  return {
-    competencia: targetMonth || 'todas',
-    dre: {
-      receita_bruta: recBruta,
-      deducoes_receita: deducoes,
-      receita_liquida: recLiquida,
-      custos_servicos: custos,
-      resultado_bruto: resBruto,
-      despesas_operacionais: {
-        pessoal: despPessoal,
-        administrativas: despAdmin,
-        comerciais_oab: despComercial,
-        tecnologicas: despTecnologia,
-        outras: despOutras,
-        total: totalDesp
-      },
-      resultado_operacional_ebit: resOperacionalEbit,
-      resultado_financeiro: resFinanceiro,
-      resultado_antes_tributos_lair: lair,
-      tributos_sobre_lucro: tribLucro,
-      resultado_liquido_exercicio: resLiquido,
-      margem_liquida_pct: margemLiqPct,
-      cac: {
-        despesas_comerciais_g06: despComercial,
-        total_contratos: totalContr,
-        contratos_cadastrados: totalContr,
-        contratos_marketing: countMkt,
-        contratos_atendimento: countDesk,
-        novos_clientes: totalContr,
-        cac_unitario: cacUnit,
-        cac_sobre_receita_pct: cacPct,
-        status: countMkt > 0 ? 'Calibrado com contratos de marketing ativos' : 'Sem contratos de marketing no período',
-        status_class: countMkt > 0 ? 'success' : 'neutral'
-      },
-      cac_operacional: {
-        despesas_escritorio_total: totalDesp,
-        despesas_pessoal: despPessoal,
-        despesas_administrativas: despAdmin,
-        despesas_comerciais: despComercial,
-        despesas_tecnologia: despTecnologia,
-        outras_operacionais: despOutras,
-        total_contratos: totalContr,
-        contratos_cadastrados: totalContr,
-        contratos_marketing: countMkt,
-        contratos_atendimento: countDesk,
-        novos_clientes: totalContr,
-        cac_unitario: countDesk > 0 ? (totalDesp / countDesk) : 0,
-        cac_sobre_receita_pct: recLiquida > 0 ? (totalDesp / recLiquida) * 100 : 0,
-        status: totalContr > 0 ? 'Calibrado com estrutura operacional ativa' : 'Sem contratos ativos',
-        status_class: totalContr > 0 ? 'success' : 'neutral'
-      },
-      cac_total: {
-        despesas_totais_cac: despComercial + totalDesp,
-        total_contratos: totalContr,
-        cac_unitario: totalContr > 0 ? ((despComercial + totalDesp) / totalContr) : 0,
-        cac_sobre_receita_pct: recLiquida > 0 ? (((despComercial + totalDesp) / recLiquida) * 100) : 0,
-        status: totalContr > 0 ? 'Consolidado operacional e comercial' : 'Sem movimentações',
-        status_class: totalContr > 0 ? 'success' : 'neutral'
-      }
-    },
-    operacoes_nao_dre_patrimoniais: {
-      total: patrimonialTotal,
-      status: patrimonialTotal > 0 ? 'Distribuição aos sócios e sócias da banca (regra CPC / CFOAB)' : 'Nenhuma movimentação patrimonial no período',
-      aviso: 'Movimentações patrimoniais não transitam pelo resultado operacional (DRE).',
-      detalhes: [
-        {
-          grupo: 'G11',
-          nome: 'Distribuição Proporcional de Resultados aos Sócios',
-          total_reais: patrimonialTotal,
-          qtd_lancamentos: patrimoniaisItens.length,
-          itens: patrimoniaisItens
-        }
-      ]
-    }
-  };
+  return window.DRE_DreUtils.calculateDREFromEntries(entriesList, targetMonth, contractsList);
 }
 
 function filterEntriesForDreGroup(entriesList, targetGroups, targetMonth) {
-  const grps = (targetGroups || '').split(',').map(s => s.trim().toUpperCase());
-  return (entriesList || []).filter(e => {
-    if (targetMonth && (!e.data || !e.data.startsWith(targetMonth))) return false;
-    const t = (e.tipo || '').toLowerCase();
-    const d = (e.descricao || '').toLowerCase();
-
-    if (grps.includes('G01')) {
-      if (t === 'receita') return true;
-    }
-    if (grps.includes('G02')) {
-      if (t === 'deducao') return true;
-    }
-    if (grps.includes('G01,G02') || (grps.includes('G01') && grps.includes('G02'))) {
-      if (t === 'receita' || t === 'deducao') return true;
-    }
-    if (grps.includes('G03')) {
-      if (t === 'custo') return true;
-    }
-    if (grps.includes('G04')) {
-      if (t === 'despesa' && (d.includes('pessoal') || d.includes('equipe') || d.includes('folha') || d.includes('salário') || d.includes('pró-labore'))) return true;
-    }
-    if (grps.includes('G05')) {
-      if (t === 'despesa' && (d.includes('aluguel') || d.includes('condomínio') || d.includes('admin') || d.includes('contador'))) return true;
-    }
-    if (grps.includes('G06')) {
-      if (t === 'despesa' && (d.includes('comercial') || d.includes('marketing') || d.includes('ads') || d.includes('oab'))) return true;
-    }
-    if (grps.includes('G07')) {
-      if (t === 'despesa' && (d.includes('software') || d.includes('sistema') || d.includes('tecnologia') || d.includes('ti'))) return true;
-    }
-    if (grps.includes('G08')) {
-      if (t === 'despesa') return true;
-    }
-    if (grps.includes('G11') || grps.includes('PATRIMONIAL')) {
-      if (t === 'patrimonial') return true;
-    }
-    return false;
-  }).map(e => ({
-    id: e.id,
-    date: e.data,
-    description: e.descricao,
-    amount: Number(e.valor) || 0,
-    operation_type: (e.tipo || 'receita').toUpperCase(),
-    nature_name: e.nature_id || 'Geral',
-    nature_code: targetGroups,
-    area: e.area || 'Jurídico',
-    customer_name: e.customer_name || ''
-  }));
+  return window.DRE_DreUtils.filterEntriesForDreGroup(entriesList, targetGroups, targetMonth);
 }
 
 async function refreshCompleteDRE() {
@@ -5458,25 +5280,7 @@ function saveCommercialHealthStore(store) {
 }
 
 function getDefaultHealthData(month) {
-  return {
-    month: month || localIsoMonth(),
-    leads: 45,
-    qualified: 32,
-    unqualified: 13,
-    scheduled: 20,
-    conducted: 16,
-    proposals: 12,
-    contracts: 5,
-    sla: 12,
-    loss_reason: 'Preço / Honorários',
-    follow_up: 8,
-    sources: {
-      ads: 18,
-      organic: 9,
-      referral: 14,
-      other: 4
-    }
-  };
+  return window.DRE_HealthUtils.getDefaultHealthData(month);
 }
 
 function getCommercialHealthForMonth(month) {
@@ -5492,106 +5296,7 @@ function getCommercialHealthForMonth(month) {
 }
 
 function calcCommercialInsights(d) {
-  const leads = Math.max(0, Number(d.leads || 0));
-  const qualified = Math.max(0, Number(d.qualified || 0));
-  const unqualified = Math.max(0, Number(d.unqualified || 0));
-  const scheduled = Math.max(0, Number(d.scheduled || 0));
-  const conducted = Math.max(0, Number(d.conducted || 0));
-  const proposals = Math.max(0, Number(d.proposals || 0));
-  const contractCount = Math.max(0, Number(d.contracts || 0));
-  const sla = Math.max(1, Number(d.sla || 15));
-  const lossReason = d.loss_reason || 'Preço / Honorários';
-  const followUp = Math.max(0, Number(d.follow_up || 0));
-
-  // Taxas de conversão entre etapas adjacentes
-  const rQual = leads > 0 ? (qualified / leads) * 100 : 0;
-  const rSched = qualified > 0 ? (scheduled / qualified) * 100 : 0;
-  const rCond = scheduled > 0 ? (conducted / scheduled) * 100 : 0;
-  const rProp = conducted > 0 ? (proposals / conducted) * 100 : 0;
-  const rCont = proposals > 0 ? (contractCount / proposals) * 100 : 0;
-  const overallRate = leads > 0 ? (contractCount / leads) * 100 : 0;
-
-  // Análise do ponto crítico (maior taxa de ruptura relativa)
-  const stages = [
-    { id: 'qual', name: 'Qualificação de Entrada', from: leads, to: qualified, rate: rQual, drop: 100 - rQual, desc: 'Perda de contatos sem perfil na triagem inicial' },
-    { id: 'sched', name: 'Agendamento de Reuniões', from: qualified, to: scheduled, rate: rSched, drop: 100 - rSched, desc: 'Qualificados que não converteram em consulta agendada' },
-    { id: 'cond', name: 'Comparecimento (Presença)', from: scheduled, to: conducted, rate: rCond, drop: 100 - rCond, desc: 'No-show / faltas em reuniões marcadas com advogados' },
-    { id: 'prop', name: 'Elaboração de Propostas', from: conducted, to: proposals, rate: rProp, drop: 100 - rProp, desc: 'Consultas que não avançaram para envio de honorários' },
-    { id: 'cont', name: 'Fechamento de Contratos', from: proposals, to: contractCount, rate: rCont, drop: 100 - rCont, desc: 'Propostas enviadas que não culminaram em assinatura' }
-  ];
-
-  const validStages = stages.filter(s => s.from > 0);
-  let weakest = validStages.length ? validStages.reduce((prev, curr) => (curr.drop > prev.drop ? curr : prev)) : stages[2];
-
-  // Status de Saúde Operacional
-  let healthKey = 'healthy';
-  let healthLabel = 'Saudável (Operação Eficiente)';
-  let healthClass = 'healthy';
-  let healthBadge = '🟢 Saudável';
-
-  if (sla > 35 || overallRate < 6) {
-    healthKey = 'critical';
-    healthLabel = 'Crítico (Ruptura Comercial)';
-    healthClass = 'critical';
-    healthBadge = '🔴 Crítico';
-  } else if (sla > 18 || overallRate < 11) {
-    healthKey = 'warning';
-    healthLabel = 'Atenção (Gargalo Ativo)';
-    healthClass = 'warning';
-    healthBadge = '🟡 Atenção';
-  }
-
-  // Canal campeão
-  const sources = d.sources || { ads: 0, organic: 0, referral: 0, other: 0 };
-  const sourceList = [
-    { key: 'ads', label: 'Anúncios Online', count: Number(sources.ads || 0) },
-    { key: 'organic', label: 'Orgânico / Conteúdo', count: Number(sources.organic || 0) },
-    { key: 'referral', label: 'Indicações / Parceiros', count: Number(sources.referral || 0) },
-    { key: 'other', label: 'Balcão / Outros', count: Number(sources.other || 0) }
-  ];
-  const totalSrc = sourceList.reduce((acc, s) => acc + s.count, 0) || leads;
-  const champion = sourceList.reduce((prev, curr) => (curr.count > prev.count ? curr : prev), sourceList[0]);
-  const champPct = totalSrc > 0 ? ((champion.count / totalSrc) * 100).toFixed(0) : '0';
-
-  // Formatar rótulo do mês
-  const [y, m] = (d.month || '').split('-');
-  const monthNames = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
-  const monthLabel = m ? `${monthNames[parseInt(m, 10) - 1]} de ${y}` : 'Período Atual';
-
-  // Geração inteligente de diagnóstico
-  let bottleneckText = '';
-  let hypothesisText = '';
-
-  if (weakest.id === 'qual') {
-    bottleneckText = `Ruptura na <strong>Qualificação (${weakest.drop.toFixed(1)}% de descarte)</strong>. De ${leads} leads recebidos, ${unqualified} contatos foram desqualificados por falta de aderência ao perfil do escritório.`;
-    hypothesisText = `<strong>Ação recomendada:</strong> Refinar criativos e segmentação de campanhas. Adicionar perguntas de triagem prévia no formulário/WhatsApp para poupar o tempo da equipe comercial.`;
-  } else if (weakest.id === 'sched') {
-    bottleneckText = `Gargalo no <strong>Agendamento (${weakest.drop.toFixed(1)}% de perda)</strong>. Houve ${qualified} contatos qualificados, porém apenas ${scheduled} agendaram uma consulta inicial.`;
-    hypothesisText = `<strong>Ação recomendada:</strong> Reduzir o tempo de resposta (SLA atual: ${sla} min) para menos de 10 min. Implementar roteiro de ligação imediata ao invés de mensagens passivas.`;
-  } else if (weakest.id === 'cond') {
-    bottleneckText = `Ruptura no <strong>Comparecimento / No-Show (${weakest.drop.toFixed(1)}% de faltas)</strong>. Das ${scheduled} reuniões agendadas, apenas ${conducted} foram realizadas (${scheduled - conducted} faltas).`;
-    hypothesisText = `<strong>Ação recomendada:</strong> Implementar régua de confirmação multicanal via WhatsApp (24 horas antes e 2 horas antes com envio do link da sala/endereço).`;
-  } else if (weakest.id === 'prop') {
-    bottleneckText = `Queda na <strong>Apresentação de Proposta (${weakest.drop.toFixed(1)}% sem proposta)</strong>. Foram realizadas ${conducted} reuniões, mas somente ${proposals} clientes receberam minuta ou proposta formal de honorários.`;
-    hypothesisText = `<strong>Ação recomendada:</strong> Padronizar modelos de propostas com entrega em até 24 horas após a reunião, evitando o esfriamento da urgência do cliente.`;
-  } else {
-    bottleneckText = `Ruptura no <strong>Fechamento da Proposta (${weakest.drop.toFixed(1)}% de recusa)</strong>. De ${proposals} propostas apresentadas, apenas ${contractCount} contratos foram efetivamente fechados.`;
-    hypothesisText = `<strong>Ação recomendada:</strong> Tratar a principal objeção ('${lossReason}'). Testar parcelamento de honorários iniciais ou estruturação mista (fixo menor + êxito).`;
-  }
-
-  return {
-    leads, qualified, unqualified, scheduled, conducted, proposals, contracts: contractCount,
-    sla, lossReason, followUp, overallRate,
-    rQual, rSched, rCond, rProp, rCont,
-    stages, weakest,
-    healthBadge, healthLabel, healthClass,
-    champion, champPct, totalSrc, sourceList,
-    monthLabel,
-    factText: `Em <strong>${monthLabel}</strong>, o escritório registrou <strong>${leads} novos leads</strong> e converteu <strong>${contractCount} contratos</strong> (${overallRate.toFixed(1)}% de conversão geral). O tempo médio de primeiro contato foi de <strong>${sla} minutos</strong>.`,
-    bottleneckText,
-    lossText: `Principal motivo de perda: <strong>${lossReason}</strong>. Existem atualmente <strong>${followUp} clientes em follow-up ativo</strong> na carteira, com potencial de recuperação direta de honorários.`,
-    hypothesisText
-  };
+  return window.DRE_HealthUtils.calcCommercialInsights(d);
 }
 
 function renderCommercialHealth(targetMonth) {
@@ -6175,26 +5880,9 @@ function renderSelectedContractStages(contractId) {
       const sCost = s.approved_cost ?? (s.cost_approved_cents ? s.cost_approved_cents / 100 : 0);
       const sDev = s.desvio_percentual;
 
-      let devLabel = '<span class="stage-dev-badge stage-dev-muted">Sem orçamento</span>';
-      if (sDev !== null && sDev !== undefined) {
-        if (sDev > 20) {
-          devLabel = `<span class="stage-dev-badge stage-dev-alert">+${sDev.toFixed(1)}%</span>`;
-        } else if (sDev < -20) {
-          devLabel = `<span class="stage-dev-badge stage-dev-info">${sDev.toFixed(1)}%</span>`;
-        } else {
-          devLabel = `<span class="stage-dev-badge stage-dev-ok">${sDev.toFixed(1)}%</span>`;
-        }
-      }
-
-      const statusMap = {
-        'PLANEJADA': '<span class="stage-status-badge stage-status-planned"><span style="line-height:1;">📅</span><span>Planejada</span></span>',
-        'EM_ANDAMENTO': '<span class="stage-status-badge stage-status-progress"><span style="line-height:1;">⚡</span><span>Em Andamento</span></span>',
-        'CONCLUIDA': '<span class="stage-status-badge stage-status-done"><span style="line-height:1;">✓</span><span>Concluída</span></span>',
-        'NAO_APLICAVEL': '<span class="stage-status-badge stage-status-na"><span style="line-height:1;">⊘</span><span>Não Aplicável</span></span>'
-      };
-
-      const stagePct = sPlanned > 0 ? (sActual / sPlanned * 100) : 0;
-      const stageBarColor = stagePct > 100 ? '#ef4444' : (stagePct > 80 ? '#f59e0b' : '#10b981');
+      const devLabel = window.DRE_StagesUtils.buildStageDeviationBadge(sDev);
+      const statusMap = window.DRE_StagesUtils.STAGE_STATUS_BADGES;
+      const { pct: stagePct, barColor: stageBarColor } = window.DRE_StagesUtils.computeStageProgress(sPlanned, sActual);
 
       return `
         <tr class="stage-data-row" style="border-bottom:1px solid #f1f5f9;transition:background 0.15s;">
@@ -6327,21 +6015,7 @@ function renderTeamStages(professionals) {
 }
 
 function formatLegalAreaName(rawArea) {
-  if (!rawArea) return 'Área Geral';
-  const clean = String(rawArea).trim().toLowerCase();
-  const dict = {
-    'civel': 'Direito Cível',
-    'trabalhista': 'Direito Trabalhista',
-    'tributario': 'Direito Tributário',
-    'previdenciario': 'Direito Previdenciário',
-    'societario': 'Direito Societário',
-    'empresarial': 'Direito Empresarial',
-    'consumidor': 'Direito do Consumidor',
-    'familia': 'Família e Sucessões',
-    'geral': 'Área Geral'
-  };
-  if (dict[clean]) return dict[clean];
-  return clean.charAt(0).toUpperCase() + clean.slice(1);
+  return window.DRE_StagesUtils.formatLegalAreaName(rawArea);
 }
 
 function renderAreasStages(areas) {
@@ -6714,62 +6388,12 @@ window.openManual = function(ev) {
 // ============================================================================
 
 function calculateMonthLastDayDate(monthStr) {
-  if (!monthStr || !monthStr.includes('-')) {
-    const now = new Date();
-    monthStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-  }
-  const [yyyy, mm] = monthStr.split('-').map(Number);
-  const lastDate = new Date(yyyy, mm, 0); // Dia 0 do próximo mês = último dia do mês atual
-  const lastDay = lastDate.getDate();
-  return `${yyyy}-${String(mm).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
+  return window.DRE_ClosingUtils.calculateMonthLastDayDate(monthStr);
 }
 
 function getClosingDateDetails(monthStr, customDateStr) {
-  if (!monthStr || !monthStr.includes('-')) {
-    const now = new Date();
-    monthStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-  }
-  const [yyyy, mm] = monthStr.split('-').map(Number);
-  const defaultLastDate = new Date(yyyy, mm, 0);
-  const defaultLastDay = defaultLastDate.getDate();
-
-  let closingYear = yyyy;
-  let closingMonth = mm;
-  let closingDay = defaultLastDay;
-
-  if (customDateStr && customDateStr.includes('-')) {
-    const parts = customDateStr.split('-').map(Number);
-    if (parts.length === 3 && !isNaN(parts[0]) && !isNaN(parts[1]) && !isNaN(parts[2])) {
-      closingYear = parts[0];
-      closingMonth = parts[1];
-      closingDay = parts[2];
-    }
-  }
-
-  const monthNames = [
-    'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
-    'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'
-  ];
-  const monthName = monthNames[mm - 1] || 'Competência';
-  const now = new Date();
-  const genDate = `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()} às ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-
-  const isCustomCutoff = (closingDay !== defaultLastDay || closingMonth !== mm || closingYear !== yyyy);
-
-  return {
-    monthStr,
-    year: yyyy,
-    month: mm,
-    monthName,
-    lastDay: closingDay,
-    defaultLastDay,
-    isCustomCutoff,
-    formattedClosingDate: `${String(closingDay).padStart(2, '0')}/${String(closingMonth).padStart(2, '0')}/${closingYear}`,
-    cutoffIso: `${closingYear}-${String(closingMonth).padStart(2, '0')}-${String(closingDay).padStart(2, '0')}`,
-    competenceLabel: `${monthName} de ${yyyy}`,
-    generationTimestamp: genDate,
-    officeName: (typeof user !== 'undefined' && user?.office) ? user.office : (localStorage.getItem('dre_current_office') || 'Escritório de Advocacia')
-  };
+  const office = (typeof user !== 'undefined' && user?.office) ? user.office : undefined;
+  return window.DRE_ClosingUtils.getClosingDateDetails(monthStr, customDateStr, office);
 }
 
 // Injeção dinâmica de garantia caso o modal não esteja presente no DOM
@@ -8336,6 +7960,7 @@ document.addEventListener('click', ev => {
 let _liveTeamServerOffsetMs = 0;
 let _liveTeamTickInterval = null;
 let _liveTeamPollInterval = null;
+let _liveTeamStatesSig = null;
 
 function formatLiveHMS(ms) {
   const s = Math.max(0, Math.floor(ms / 1000));
@@ -8357,14 +7982,22 @@ function tickLiveTeamClocks() {
   });
 }
 
-async function refreshLiveTeamTimers() {
+async function refreshLiveTeamTimers(manual = false) {
   if (!user) return;
   const grid = $('#live-team-grid');
   const badge = $('#live-team-badge');
+  const syncEl = $('#live-team-last-sync');
+  const btn = $('#btn-refresh-live-team');
   if (!grid) return;
 
+  if (manual && btn) {
+    btn.disabled = true;
+    const lbl = btn.querySelector('span');
+    if (lbl) lbl.textContent = 'Atualizando...';
+  }
+
   try {
-    const res = await api('/timestudio/live');
+    const res = await originalApi22('/timestudio/live');
     const serverNow = Number(res?.server_now_ms || Date.now());
     _liveTeamServerOffsetMs = serverNow - Date.now();
     const timers = Array.isArray(res?.timers) ? res.timers : [];
@@ -8380,18 +8013,27 @@ async function refreshLiveTeamTimers() {
       } else if (pausedCount > 0) {
         badge.style.background = '#fef3c7';
         badge.style.color = '#92400e';
-        badge.innerHTML = `⏸️ ${pausedCount} em pausa`;
+        badge.innerHTML = `<span style="width:8px;height:8px;border-radius:50%;background:#d97706;display:inline-block;"></span> ${pausedCount} em pausa`;
       } else {
         badge.style.background = '#f1f5f9';
         badge.style.color = '#64748b';
-        badge.innerHTML = `⚪ 0 em atividade agora`;
+        badge.innerHTML = `<span style="width:8px;height:8px;border-radius:50%;background:#94a3b8;display:inline-block;"></span> 0 em atividade agora`;
       }
+    }
+
+    if (syncEl) {
+      const nowStr = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      syncEl.textContent = `Atualizado às ${nowStr}`;
     }
 
     if (timers.length === 0) {
       grid.innerHTML = `
-        <div style="padding:18px;text-align:center;color:#64748b;background:#f8fafc;border:1px dashed #cbd5e1;border-radius:10px;font-size:12.5px;">
-          Nenhum associado cadastrado ou com cronômetro iniciado ainda. Quando um advogado iniciar o timer no <strong>Time Studio PWA</strong>, ele aparecerá aqui ao vivo.
+        <div style="padding:18px 16px;text-align:center;color:#64748b;background:#f8fafc;border:1px dashed #cbd5e1;border-radius:10px;font-size:12.5px;display:flex;flex-direction:column;align-items:center;gap:10px;">
+          <span>Nenhum associado cadastrado ou com cronômetro iniciado ainda. Quando um advogado iniciar o timer no <strong>Time Studio PWA</strong>, ele aparecerá aqui ao vivo.</span>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;">
+            <button type="button" class="btn secondary" id="btn-live-add-prof" style="padding:5px 12px;font-size:12px;min-height:32px;font-weight:700;">+ Cadastrar Advogado</button>
+            <a href="/timestudio/" target="_blank" rel="noopener noreferrer" class="btn secondary" style="padding:5px 12px;font-size:12px;min-height:32px;font-weight:700;text-decoration:none;display:inline-flex;align-items:center;">Abrir Time Studio ↗</a>
+          </div>
         </div>
       `;
     } else {
@@ -8405,7 +8047,7 @@ async function refreshLiveTeamTimers() {
 
         let border = '#e2e8f0';
         let bg = '#fff';
-        let statusPill = '<span style="font-size:11px;font-weight:700;padding:3px 8px;border-radius:12px;background:#f1f5f9;color:#64748b;">⚪ Offline</span>';
+        let statusPill = '<span style="font-size:11px;font-weight:700;padding:3px 8px;border-radius:12px;background:#f1f5f9;color:#64748b;display:inline-flex;align-items:center;gap:5px;"><span style="width:7px;height:7px;border-radius:50%;background:#94a3b8;display:inline-block;"></span> Offline</span>';
         let clockColor = '#64748b';
 
         if (st === 'running' && !stale) {
@@ -8458,38 +8100,73 @@ async function refreshLiveTeamTimers() {
       }).join('') + `</div>`;
     }
 
+    const sig = timers.map(t => `${t.professional_id || t.id}:${t.state}`).join('|');
+    const stateChanged = (_liveTeamStatesSig !== null && sig !== _liveTeamStatesSig);
+    _liveTeamStatesSig = sig;
+    if ((stateChanged || manual) && document.getElementById('horas-custo')?.classList.contains('active')) {
+      if (!manual && typeof refreshProductivity === 'function') setTimeout(refreshProductivity, 80);
+      if (typeof refreshTimeStudioAdmin === 'function') setTimeout(refreshTimeStudioAdmin, 80);
+    }
+
     if (!_liveTeamTickInterval) {
       _liveTeamTickInterval = setInterval(tickLiveTeamClocks, 1000);
     }
     if (!_liveTeamPollInterval) {
       _liveTeamPollInterval = setInterval(() => {
-        if (!document.hidden && user && (user.role === 'admin' || user.role === 'support')) {
-          refreshLiveTeamTimers();
+        const horasView = document.getElementById('horas-custo');
+        const isHorasVisible = horasView && horasView.classList.contains('active');
+        if (!document.hidden && isHorasVisible && user && (user.role === 'admin' || user.role === 'support')) {
+          refreshLiveTeamTimers(false);
         }
       }, 12000);
+      window.addEventListener('focus', () => {
+        const horasView = document.getElementById('horas-custo');
+        if (horasView && horasView.classList.contains('active') && user) {
+          refreshLiveTeamTimers(false);
+          if (typeof refreshProductivity === 'function') refreshProductivity();
+        }
+      });
     }
   } catch (err) {
     console.warn('Erro ao carregar Equipe Ao Vivo:', err);
+  } finally {
+    if (manual && btn) {
+      setTimeout(() => {
+        btn.disabled = false;
+        const lbl = btn.querySelector('span');
+        if (lbl) lbl.textContent = 'Atualizar';
+      }, 300);
+    }
   }
 }
 
-$('#btn-refresh-live-team')?.addEventListener('click', refreshLiveTeamTimers);
+document.addEventListener('click', ev => {
+  if (ev.target.closest('#btn-refresh-live-team')) {
+    refreshLiveTeamTimers(true);
+    return;
+  }
+  if (ev.target.closest('#btn-live-add-prof')) {
+    const addBtn = document.getElementById('btn-goto-add-pro');
+    if (addBtn) {
+      addBtn.click();
+    } else {
+      document.getElementById('prod-professionals-section')?.scrollIntoView({ behavior: 'smooth' });
+      setTimeout(() => document.getElementById('prod-name')?.focus(), 250);
+    }
+  }
+});
 
 // ==========================================
 // ATALHOS DE DESPESAS, GESTÃO DE DESPESAS E EXPORTAÇÃO EXCEL / PDF
 // ==========================================
-$('#r-lanc-despesas')?.addEventListener('click', () => {
-  goto('movimentacoes');
-  setTimeout(() => {
-    const k = $('#entries-kind');
-    if (k) { k.value = 'saidas'; filterEntries(); }
-  }, 60);
+$('#r-lanc-entries')?.addEventListener('click', () => {
+  document.querySelectorAll('[data-ribbon-pane="lancamentos"] .ribbon-btn').forEach(b => b.classList.toggle('active', b.id === 'r-lanc-entries'));
 });
 
 function exportFilteredEntriesExcel() {
   const list = getFilteredEntries().slice().sort((a, b) => (b.data || '').localeCompare(a.data || ''));
   if (!list.length) {
-    alert('Nenhum lançamento encontrado nos filtros atuais para exportar.');
+    requestFeedback22('Nenhum lançamento encontrado nos filtros atuais para exportar.', false);
     return;
   }
   const typeMap = { receita: 'Entrada (Receita)', custo: 'Saída (Custo Direto)', despesa: 'Saída (Despesa)', patrimonial: 'Patrimonial (Não-DRE)' };
@@ -8529,7 +8206,7 @@ function exportFilteredEntriesExcel() {
 function exportFilteredEntriesPDF() {
   const list = getFilteredEntries().slice().sort((a, b) => (b.data || '').localeCompare(a.data || ''));
   if (!list.length) {
-    alert('Nenhum lançamento encontrado nos filtros atuais para gerar o PDF.');
+    requestFeedback22('Nenhum lançamento encontrado nos filtros atuais para gerar o PDF.', false);
     return;
   }
   const typeMap = { receita: 'Entrada', custo: 'Saída (Custo)', despesa: 'Saída (Despesa)', patrimonial: 'Patrimonial' };
