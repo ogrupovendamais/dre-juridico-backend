@@ -2,43 +2,61 @@
 /**
  * Handlers Financeiros, Contabeis (DRE), Catalogo de Naturezas, Clientes, Contratos, Contas e Titulos.
  */
-function dre_dispatch_ledger_and_catalog(array $ctx) {
-    $ep_clean = $ctx['ep'];
-    $method = $ctx['method'];
-    $get_request_json = $ctx['get_json'];
-    $is_purged = !empty($ctx['is_purged']);
-    $web_root = dirname(__DIR__);
 
-    $calc_entries_totals = function() {
-        $entries = dre_collection_get_all('entries');
-        $tot_rec = 0.0;
-        $tot_cus = 0.0;
-        $tot_des = 0.0;
-        $tot_pat = 0.0;
-        foreach ($entries as $e) {
-            $t = strtolower($e['tipo'] ?? '');
-            $val = floatval($e['valor'] ?? 0);
-            if ($t === 'receita') $tot_rec += $val;
-            elseif ($t === 'custo') $tot_cus += $val;
-            elseif ($t === 'despesa') $tot_des += $val;
-            elseif ($t === 'patrimonial') $tot_pat += $val;
-        }
-        $tot_res = $tot_rec - $tot_cus - $tot_des;
-        $tot_margem = ($tot_rec > 0) ? round(($tot_res / $tot_rec) * 100, 2) : 0.0;
-        return [
-            'receita' => $tot_rec,
-            'custo' => $tot_cus,
-            'despesa' => $tot_des,
-            'patrimonial' => $tot_pat,
-            'resultado' => $tot_res,
-            'margem' => $tot_margem,
-            'count' => count($entries)
-        ];
-    };
+function dre_finance_is_delete_request($method) {
+    return $method === 'DELETE' || ($method === 'POST' && isset($_GET['_method']) && $_GET['_method'] === 'DELETE');
+}
 
+function dre_finance_is_put_request($method) {
+    return $method === 'PUT' || $method === 'PATCH' || ($method === 'POST' && isset($_GET['_method']) && $_GET['_method'] === 'PUT');
+}
+
+function dre_finance_delete_by_id($collection, $id) {
+    $items = dre_collection_get_all($collection);
+    $filtered = array_values(array_filter($items, function ($item) use ($id) {
+        return (string)($item['id'] ?? '') !== (string)$id;
+    }));
+    dre_collection_save_all($collection, $filtered);
+}
+
+function dre_finance_compute_entries_totals() {
+    $entries = dre_collection_get_all('entries');
+    $tot_rec = 0.0;
+    $tot_cus = 0.0;
+    $tot_des = 0.0;
+    $tot_pat = 0.0;
+    foreach ($entries as $e) {
+        $t = strtolower($e['tipo'] ?? '');
+        $val = floatval($e['valor'] ?? 0);
+        if ($t === 'receita') $tot_rec += $val;
+        elseif ($t === 'custo') $tot_cus += $val;
+        elseif ($t === 'despesa') $tot_des += $val;
+        elseif ($t === 'patrimonial') $tot_pat += $val;
+    }
+    $tot_res = $tot_rec - $tot_cus - $tot_des;
+    $tot_margem = ($tot_rec > 0) ? round(($tot_res / $tot_rec) * 100, 2) : 0.0;
+    return [
+        'receita' => $tot_rec,
+        'custo' => $tot_cus,
+        'despesa' => $tot_des,
+        'patrimonial' => $tot_pat,
+        'resultado' => $tot_res,
+        'margem' => $tot_margem,
+        'count' => count($entries)
+    ];
+}
+
+function dre_finance_classify_expense($desc) {
+    if (strpos($desc, 'folha') !== false || strpos($desc, 'pessoal') !== false || strpos($desc, 'equipe') !== false) return 'G04';
+    if (strpos($desc, 'software') !== false || strpos($desc, 'sistema') !== false || strpos($desc, 'tecnologia') !== false) return 'G07';
+    if (strpos($desc, 'marketing') !== false || strpos($desc, 'mkt') !== false || strpos($desc, 'comercial') !== false || strpos($desc, 'ads') !== false) return 'G06';
+    return 'G05';
+}
+
+function dre_handle_financial_summary_routes($ep_clean) {
     if ($ep_clean === 'financial-report') {
         $cur_ym = date('Y-m');
-        $t = $calc_entries_totals();
+        $t = dre_finance_compute_entries_totals();
         json_response([
             'competencias' => [
                 $cur_ym => [
@@ -55,7 +73,7 @@ function dre_dispatch_ledger_and_catalog(array $ctx) {
     }
 
     if ($ep_clean === 'summary') {
-        $t = $calc_entries_totals();
+        $t = dre_finance_compute_entries_totals();
         json_response([
             'receita' => $t['receita'],
             'custo' => $t['custo'],
@@ -68,7 +86,7 @@ function dre_dispatch_ledger_and_catalog(array $ctx) {
 
     if ($ep_clean === 'executive') {
         $sel_month = !empty($_GET['month']) ? trim($_GET['month']) : date('Y-m');
-        $t = $calc_entries_totals();
+        $t = dre_finance_compute_entries_totals();
         $rec_cents = intval(round($t['receita'] * 100));
         $cus_cents = intval(round($t['custo'] * 100));
         $des_cents = intval(round($t['despesa'] * 100));
@@ -93,7 +111,9 @@ function dre_dispatch_ledger_and_catalog(array $ctx) {
             ]
         ]);
     }
+}
 
+function dre_handle_catalog_static_routes($ep_clean, $web_root) {
     if ($ep_clean === 'dre-groups') {
         $dg_file = $web_root . '/dre_groups.json';
         if (file_exists($dg_file)) {
@@ -113,8 +133,9 @@ function dre_dispatch_ledger_and_catalog(array $ctx) {
         }
         json_response([]);
     }
+}
 
-    // 1. DELETE /api/entries/{id}
+function dre_handle_entries_routes($ep_clean, $method, $get_request_json, $is_purged) {
     if (strpos($ep_clean, 'entries/') === 0 && $method === 'DELETE') {
         $del_id = trim(substr($ep_clean, strlen('entries/')));
         if (!empty($del_id)) {
@@ -124,18 +145,14 @@ function dre_dispatch_ledger_and_catalog(array $ctx) {
                 dre_collection_save_all('deleted_entries', $del_list);
             }
             $cur_entries = dre_collection_get_all('entries');
-            $filtered = [];
-            foreach ($cur_entries as $entry) {
-                if (!isset($entry['id']) || (string)$entry['id'] !== (string)$del_id) {
-                    $filtered[] = $entry;
-                }
-            }
-            dre_collection_save_all('entries', $filtered);
+            $new_entries = array_values(array_filter($cur_entries, function ($item) use ($del_id) {
+                return !isset($item['id']) || (string)$item['id'] !== (string)$del_id;
+            }));
+            dre_collection_save_all('entries', $new_entries);
         }
         json_response(['ok' => true, 'deleted_id' => $del_id, 'message' => 'Lançamento excluído com sucesso.']);
     }
 
-    // 2. POST /api/entries
     if ($ep_clean === 'entries' && $method === 'POST') {
         $input = $get_request_json();
         if (!empty($input)) {
@@ -155,11 +172,11 @@ function dre_dispatch_ledger_and_catalog(array $ctx) {
             ];
             array_unshift($cur_entries, $new_entry);
             dre_collection_save_all('entries', $cur_entries);
+            dre_kv_set('base_purged', false);
             json_response($new_entry, 201);
         }
     }
 
-    // 3. PUT /api/entries/{id}
     if (strpos($ep_clean, 'entries/') === 0 && ($method === 'PUT' || $method === 'POST')) {
         $update_id = trim(substr($ep_clean, strlen('entries/')));
         $input = $get_request_json();
@@ -181,15 +198,23 @@ function dre_dispatch_ledger_and_catalog(array $ctx) {
             }
             unset($item);
             if (!$found) {
-                $input['id'] = $update_id;
-                array_unshift($cur_entries, $input);
+                $new_item = [
+                    'id' => $update_id,
+                    'data' => !empty($input['data']) ? $input['data'] : date('Y-m-d'),
+                    'descricao' => !empty($input['descricao']) ? trim((string)$input['descricao']) : 'Lançamento',
+                    'area' => !empty($input['area']) ? $input['area'] : 'Geral',
+                    'tipo' => !empty($input['tipo']) ? $input['tipo'] : 'receita',
+                    'valor' => isset($input['valor']) ? floatval($input['valor']) : 0.0,
+                    'nature_id' => $input['nature_id'] ?? null,
+                    'subcategory_id' => $input['subcategory_id'] ?? null
+                ];
+                array_unshift($cur_entries, $new_item);
             }
             dre_collection_save_all('entries', $cur_entries);
             json_response(['ok' => true, 'id' => $update_id, 'message' => 'Lançamento atualizado com sucesso.']);
         }
     }
 
-    // 4. GET /api/entries
     if ($ep_clean === 'entries' && $method === 'GET') {
         if ($is_purged) {
             json_response([]);
@@ -201,14 +226,16 @@ function dre_dispatch_ledger_and_catalog(array $ctx) {
             if (!empty($entry['id']) && in_array((string)$entry['id'], $del_list)) continue;
             $filtered_out[] = $entry;
         }
-        json_response($filtered_out);
+        json_response(array_values($filtered_out));
     }
+}
 
-    // 4.1..6 Operation natures & subcategories
+function dre_handle_catalog_mutations($ep_clean, $method, $get_request_json, $web_root) {
+    $nat_file = $web_root . '/operation_natures.json';
+
     if (strpos($ep_clean, 'operation-natures/') === 0 && ($method === 'PUT' || $method === 'POST') && strpos($ep_clean, 'toggle-active') === false) {
         $nat_id = trim(substr($ep_clean, strlen('operation-natures/')));
         $input = $get_request_json();
-        $nat_file = $web_root . '/operation_natures.json';
         if (file_exists($nat_file)) {
             $nats = json_decode(@file_get_contents($nat_file), true) ?: [];
             foreach ($nats as &$n) {
@@ -228,7 +255,6 @@ function dre_dispatch_ledger_and_catalog(array $ctx) {
     if (strpos($ep_clean, 'operation-natures/') === 0 && strpos($ep_clean, '/toggle-active') !== false) {
         $parts = explode('/', $ep_clean);
         $nat_id = $parts[1] ?? '';
-        $nat_file = $web_root . '/operation_natures.json';
         if (file_exists($nat_file)) {
             $nats = json_decode(@file_get_contents($nat_file), true) ?: [];
             foreach ($nats as &$n) {
@@ -246,7 +272,6 @@ function dre_dispatch_ledger_and_catalog(array $ctx) {
     if (strpos($ep_clean, 'operation-subcategories/') === 0 && ($method === 'PUT' || $method === 'POST')) {
         $sub_id = trim(substr($ep_clean, strlen('operation-subcategories/')));
         $input = $get_request_json();
-        $nat_file = $web_root . '/operation_natures.json';
         if (file_exists($nat_file)) {
             $nats = json_decode(@file_get_contents($nat_file), true) ?: [];
             foreach ($nats as &$n) {
@@ -268,7 +293,6 @@ function dre_dispatch_ledger_and_catalog(array $ctx) {
 
     if (strpos($ep_clean, 'operation-natures/') === 0 && $method === 'DELETE') {
         $nat_id = trim(substr($ep_clean, strlen('operation-natures/')));
-        $nat_file = $web_root . '/operation_natures.json';
         if (file_exists($nat_file)) {
             $nats = json_decode(@file_get_contents($nat_file), true) ?: [];
             foreach ($nats as &$n) {
@@ -285,12 +309,11 @@ function dre_dispatch_ledger_and_catalog(array $ctx) {
 
     if (strpos($ep_clean, 'operation-subcategories/') === 0 && $method === 'DELETE') {
         $sub_id = trim(substr($ep_clean, strlen('operation-subcategories/')));
-        $nat_file = $web_root . '/operation_natures.json';
         if (file_exists($nat_file)) {
             $nats = json_decode(@file_get_contents($nat_file), true) ?: [];
             foreach ($nats as &$n) {
                 if (!empty($n['subcategories']) && is_array($n['subcategories'])) {
-                    $n['subcategories'] = array_values(array_filter($n['subcategories'], function($s) use ($sub_id) {
+                    $n['subcategories'] = array_values(array_filter($n['subcategories'], function ($s) use ($sub_id) {
                         return !isset($s['id']) || (string)$s['id'] !== (string)$sub_id;
                     }));
                 }
@@ -302,12 +325,20 @@ function dre_dispatch_ledger_and_catalog(array $ctx) {
     }
 }
 
-function dre_dispatch_crm_and_dre(array $ctx) {
+function dre_dispatch_ledger_and_catalog(array $ctx) {
     $ep_clean = $ctx['ep'];
     $method = $ctx['method'];
     $get_request_json = $ctx['get_json'];
+    $is_purged = !empty($ctx['is_purged']);
+    $web_root = dirname(__DIR__);
 
-    // 1. CLIENTES
+    dre_handle_financial_summary_routes($ep_clean);
+    dre_handle_catalog_static_routes($ep_clean, $web_root);
+    dre_handle_entries_routes($ep_clean, $method, $get_request_json, $is_purged);
+    dre_handle_catalog_mutations($ep_clean, $method, $get_request_json, $web_root);
+}
+
+function dre_handle_customers_routes($ep_clean, $method, $get_request_json) {
     if ($ep_clean === 'customers') {
         if ($method === 'POST') {
             $input = $get_request_json();
@@ -331,7 +362,7 @@ function dre_dispatch_crm_and_dre(array $ctx) {
 
     if (strpos($ep_clean, 'customers/') === 0) {
         $cust_id = substr($ep_clean, strlen('customers/'));
-        if ($method === 'PUT' || $method === 'PATCH' || ($method === 'POST' && isset($_GET['_method']) && $_GET['_method'] === 'PUT')) {
+        if (dre_finance_is_put_request($method)) {
             $input = $get_request_json();
             $cur_custs = dre_collection_get_all('customers');
             $updated_cust = null;
@@ -366,16 +397,11 @@ function dre_dispatch_crm_and_dre(array $ctx) {
             json_response(['detail' => 'Cliente não encontrado'], 404);
         }
 
-        if ($method === 'DELETE' || ($method === 'POST' && isset($_GET['_method']) && $_GET['_method'] === 'DELETE')) {
-            $cur_custs = dre_collection_get_all('customers');
-            $new_custs = array_values(array_filter($cur_custs, function($c) use ($cust_id) {
-                return $c['id'] !== $cust_id;
-            }));
-            dre_collection_save_all('customers', $new_custs);
-
+        if (dre_finance_is_delete_request($method)) {
+            dre_finance_delete_by_id('customers', $cust_id);
             $cur_conts = dre_collection_get_all('contracts');
             if (!empty($cur_conts)) {
-                $new_conts = array_values(array_filter($cur_conts, function($ct) use ($cust_id) {
+                $new_conts = array_values(array_filter($cur_conts, function ($ct) use ($cust_id) {
                     return (!isset($ct['customer_id']) || $ct['customer_id'] !== $cust_id);
                 }));
                 dre_collection_save_all('contracts', $new_conts);
@@ -383,8 +409,9 @@ function dre_dispatch_crm_and_dre(array $ctx) {
             json_response(['ok' => true, 'id' => $cust_id]);
         }
     }
+}
 
-    // 1.1 CONTRATOS E ETAPAS
+function dre_handle_contracts_routes($ep_clean, $method, $get_request_json) {
     if (strpos($ep_clean, 'contracts/') === 0 && strpos($ep_clean, '/stages/') !== false && ($method === 'PUT' || $method === 'POST')) {
         $parts = explode('/', $ep_clean);
         $c_id = $parts[1] ?? '';
@@ -487,7 +514,7 @@ function dre_dispatch_crm_and_dre(array $ctx) {
 
     if (strpos($ep_clean, 'contracts/') === 0 && strpos($ep_clean, '/stages/') === false) {
         $ct_id = substr($ep_clean, strlen('contracts/'));
-        if ($method === 'PUT' || $method === 'PATCH' || ($method === 'POST' && isset($_GET['_method']) && $_GET['_method'] === 'PUT')) {
+        if (dre_finance_is_put_request($method)) {
             $input = $get_request_json();
             $cur_contracts = dre_collection_get_all('contracts');
             $updated_contract = null;
@@ -521,17 +548,14 @@ function dre_dispatch_crm_and_dre(array $ctx) {
             json_response(['detail' => 'Contrato não encontrado'], 404);
         }
 
-        if ($method === 'DELETE' || ($method === 'POST' && isset($_GET['_method']) && $_GET['_method'] === 'DELETE')) {
-            $cur_contracts = dre_collection_get_all('contracts');
-            $new_contracts = array_values(array_filter($cur_contracts, function($ct) use ($ct_id) {
-                return $ct['id'] !== $ct_id;
-            }));
-            dre_collection_save_all('contracts', $new_contracts);
+        if (dre_finance_is_delete_request($method)) {
+            dre_finance_delete_by_id('contracts', $ct_id);
             json_response(['ok' => true, 'id' => $ct_id]);
         }
     }
+}
 
-    // 1.2 CONTAS BANCÁRIAS
+function dre_handle_cash_and_bills_routes($ep_clean, $method, $get_request_json) {
     if ($ep_clean === 'accounts') {
         if ($method === 'POST') {
             $input = $get_request_json();
@@ -552,17 +576,12 @@ function dre_dispatch_crm_and_dre(array $ctx) {
         json_response(dre_collection_get_all('accounts'));
     }
 
-    if (strpos($ep_clean, 'accounts/') === 0 && ($method === 'DELETE' || ($method === 'POST' && isset($_GET['_method']) && $_GET['_method'] === 'DELETE'))) {
+    if (strpos($ep_clean, 'accounts/') === 0 && dre_finance_is_delete_request($method)) {
         $acc_id = substr($ep_clean, strlen('accounts/'));
-        $cur_accs = dre_collection_get_all('accounts');
-        $new_accs = array_values(array_filter($cur_accs, function($a) use ($acc_id) {
-            return $a['id'] !== $acc_id;
-        }));
-        dre_collection_save_all('accounts', $new_accs);
+        dre_finance_delete_by_id('accounts', $acc_id);
         json_response(['ok' => true, 'message' => 'Conta removida com sucesso.']);
     }
 
-    // 1.3 TÍTULOS FINANCEIROS
     if (strpos($ep_clean, 'bills/') === 0 && strpos($ep_clean, '/settle') !== false && $method === 'POST') {
         $parts = explode('/', $ep_clean);
         $b_id = $parts[1] ?? '';
@@ -579,13 +598,9 @@ function dre_dispatch_crm_and_dre(array $ctx) {
         json_response(['ok' => true, 'message' => 'Título baixado com sucesso.']);
     }
 
-    if (strpos($ep_clean, 'bills/') === 0 && strpos($ep_clean, '/settle') === false && ($method === 'DELETE' || ($method === 'POST' && isset($_GET['_method']) && $_GET['_method'] === 'DELETE'))) {
+    if (strpos($ep_clean, 'bills/') === 0 && strpos($ep_clean, '/settle') === false && dre_finance_is_delete_request($method)) {
         $b_id = substr($ep_clean, strlen('bills/'));
-        $cur_bills = dre_collection_get_all('bills');
-        $new_bills = array_values(array_filter($cur_bills, function($b) use ($b_id) {
-            return $b['id'] !== $b_id;
-        }));
-        dre_collection_save_all('bills', $new_bills);
+        dre_finance_delete_by_id('bills', $b_id);
         json_response(['ok' => true, 'message' => 'Título removido com sucesso.']);
     }
 
@@ -614,7 +629,6 @@ function dre_dispatch_crm_and_dre(array $ctx) {
         json_response(dre_collection_get_all('bills'));
     }
 
-    // Fluxo de caixa por baixas
     if ($ep_clean === 'cash-report') {
         $all_bills = dre_collection_get_all('bills');
         $meses = [];
@@ -628,47 +642,59 @@ function dre_dispatch_crm_and_dre(array $ctx) {
         }
         json_response(['meses' => $meses, 'aviso' => 'Apuração baseada em baixas registradas na Hostinger.']);
     }
+
     if ($ep_clean === 'reconciliation') {
         $all_bills = dre_collection_get_all('bills');
         json_response(['titles_checked' => count($all_bills), 'mismatches' => [], 'scope' => 'Base Hostinger Nativa']);
     }
+
     if ($ep_clean === 'cash-movements') {
         $all_bills = dre_collection_get_all('bills');
         $movs = [];
         foreach ($all_bills as $b) {
             if (empty($b['settled_cents'])) continue;
-            $movs[] = ['date' => $b['settled_at'] ?? $b['due_date'] ?? '', 'bill' => $b['description'] ?? '', 'account' => $b['account'] ?? '', 'cents' => (int)$b['settled_cents']];
+            $movs[] = [
+                'date' => $b['settled_at'] ?? $b['due_date'] ?? '',
+                'bill' => $b['description'] ?? '',
+                'account' => $b['account'] ?? '',
+                'cents' => (int)$b['settled_cents']
+            ];
         }
         json_response($movs);
     }
+}
 
-    // 2. /api/dre/complete
+function dre_handle_dre_routes($ep_clean) {
     if ($ep_clean === 'dre/complete') {
         $sel_month = !empty($_GET['month']) ? trim($_GET['month']) : '';
         $all_entries = dre_collection_get_all('entries');
         $del_list = dre_collection_get_all('deleted_entries');
+
         $filtered_entries = [];
         foreach ($all_entries as $e) {
             if (!empty($e['id']) && in_array((string)$e['id'], $del_list)) continue;
-            if (empty($sel_month) || strpos($e['data'], $sel_month) === 0) {
+            $e_date = (string)($e['data'] ?? '');
+            if (empty($sel_month) || ($e_date !== '' && strpos($e_date, $sel_month) === 0)) {
                 $filtered_entries[] = $e;
             }
         }
+
         $rec_bruta = 0; $deducoes = 0; $custos = 0;
         $desp_pessoal = 0; $desp_admin = 0; $desp_comercial = 0; $desp_tec = 0; $desp_outras = 0;
         $patrimonial_total = 0; $patrimoniais_itens = [];
 
         foreach ($filtered_entries as $e) {
-            $val = floatval($e['valor']);
-            $tipo = strtolower($e['tipo']);
-            $desc = strtolower($e['descricao']);
+            $val = floatval($e['valor'] ?? 0);
+            $tipo = strtolower((string)($e['tipo'] ?? ''));
+            $desc = strtolower((string)($e['descricao'] ?? ''));
             if ($tipo === 'receita') $rec_bruta += $val;
             elseif ($tipo === 'deducao') $deducoes += $val;
             elseif ($tipo === 'custo') $custos += $val;
             elseif ($tipo === 'despesa') {
-                if (strpos($desc, 'folha') !== false || strpos($desc, 'pessoal') !== false || strpos($desc, 'equipe') !== false) $desp_pessoal += $val;
-                elseif (strpos($desc, 'software') !== false || strpos($desc, 'sistema') !== false || strpos($desc, 'tecnologia') !== false) $desp_tec += $val;
-                elseif (strpos($desc, 'marketing') !== false || strpos($desc, 'comercial') !== false || strpos($desc, 'ads') !== false) $desp_comercial += $val;
+                $grp = dre_finance_classify_expense($desc);
+                if ($grp === 'G04') $desp_pessoal += $val;
+                elseif ($grp === 'G07') $desp_tec += $val;
+                elseif ($grp === 'G06') $desp_comercial += $val;
                 else $desp_admin += $val;
             } elseif ($tipo === 'patrimonial') {
                 $patrimonial_total += $val;
@@ -751,40 +777,41 @@ function dre_dispatch_crm_and_dre(array $ctx) {
         ]);
     }
 
-    // 3. /api/dre/items
     if ($ep_clean === 'dre/items') {
-        $target_group = !empty($_GET['group']) ? strtoupper(trim($_GET['group'])) : '';
+        $target_group = trim($_GET['group'] ?? '');
         $sel_month = !empty($_GET['month']) ? trim($_GET['month']) : '';
+        $grps = array_map('trim', explode(',', strtoupper($target_group)));
         $items_out = [];
-        $grps = array_map('trim', explode(',', $target_group));
+
         $all_entries = dre_collection_get_all('entries');
         $del_list = dre_collection_get_all('deleted_entries');
 
         foreach ($all_entries as $e) {
             if (!empty($e['id']) && in_array((string)$e['id'], $del_list)) continue;
-            if (!empty($sel_month) && strpos($e['data'], $sel_month) !== 0) continue;
-            $tipo = strtolower($e['tipo'] ?? '');
-            $desc = strtolower($e['descricao'] ?? '');
+            $e_date = (string)($e['data'] ?? '');
+            if (!empty($sel_month) && ($e_date === '' || strpos($e_date, $sel_month) !== 0)) continue;
+            $tipo = strtolower((string)($e['tipo'] ?? ''));
+            $desc = strtolower((string)($e['descricao'] ?? ''));
 
             $match = false;
             if (in_array('G01', $grps) && $tipo === 'receita') $match = true;
             if (in_array('G02', $grps) && $tipo === 'deducao') $match = true;
             if (in_array('G01,G02', $grps) && ($tipo === 'receita' || $tipo === 'deducao')) $match = true;
             if (in_array('G03', $grps) && $tipo === 'custo') $match = true;
-            if (in_array('G04', $grps) && $tipo === 'despesa' && (strpos($desc, 'folha') !== false || strpos($desc, 'pessoal') !== false || strpos($desc, 'equipe') !== false)) $match = true;
-            if (in_array('G05', $grps) && $tipo === 'despesa' && (strpos($desc, 'aluguel') !== false || strpos($desc, 'admin') !== false)) $match = true;
-            if (in_array('G06', $grps) && $tipo === 'despesa' && (strpos($desc, 'mkt') !== false || strpos($desc, 'comercial') !== false || strpos($desc, 'ads') !== false)) $match = true;
-            if (in_array('G07', $grps) && $tipo === 'despesa' && (strpos($desc, 'software') !== false || strpos($desc, 'sistema') !== false || strpos($desc, 'tecnologia') !== false)) $match = true;
-            if (in_array('G08', $grps) && $tipo === 'despesa') $match = true;
+            if ($tipo === 'despesa') {
+                if (in_array('G08', $grps) || in_array(dre_finance_classify_expense($desc), $grps)) {
+                    $match = true;
+                }
+            }
             if ((in_array('G11', $grps) || in_array('PATRIMONIAL', $grps)) && $tipo === 'patrimonial') $match = true;
 
             if ($match) {
                 $items_out[] = [
-                    'id' => $e['id'],
-                    'date' => $e['data'],
-                    'description' => $e['descricao'],
-                    'amount' => floatval($e['valor']),
-                    'operation_type' => strtoupper($e['tipo']),
+                    'id' => $e['id'] ?? '',
+                    'date' => $e_date,
+                    'description' => (string)($e['descricao'] ?? ''),
+                    'amount' => floatval($e['valor'] ?? 0),
+                    'operation_type' => strtoupper($tipo),
                     'nature_name' => !empty($e['nature_id']) ? $e['nature_id'] : 'Geral',
                     'nature_code' => $target_group,
                     'area' => !empty($e['area']) ? $e['area'] : 'Jurídico',
@@ -803,7 +830,6 @@ function dre_dispatch_crm_and_dre(array $ctx) {
         ]);
     }
 
-    // 8. /api/management
     if ($ep_clean === 'management') {
         $sel_month = !empty($_GET['month']) ? trim((string)$_GET['month']) : date('Y-m');
         $prev_month = date('Y-m', strtotime($sel_month . '-01 -1 month'));
@@ -821,4 +847,15 @@ function dre_dispatch_crm_and_dre(array $ctx) {
         );
         json_response($out_mgmt);
     }
+}
+
+function dre_dispatch_crm_and_dre(array $ctx) {
+    $ep_clean = $ctx['ep'];
+    $method = $ctx['method'];
+    $get_request_json = $ctx['get_json'];
+
+    dre_handle_customers_routes($ep_clean, $method, $get_request_json);
+    dre_handle_contracts_routes($ep_clean, $method, $get_request_json);
+    dre_handle_cash_and_bills_routes($ep_clean, $method, $get_request_json);
+    dre_handle_dre_routes($ep_clean);
 }

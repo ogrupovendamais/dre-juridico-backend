@@ -34,16 +34,20 @@
   }
 
   function buildStageDeviationBadge(sDev) {
-    if (sDev === null || sDev === undefined) {
+    if (sDev === null || sDev === undefined || sDev === '') {
       return '<span class="stage-dev-badge stage-dev-muted">Sem orçamento</span>';
     }
-    if (sDev > 20) {
-      return '<span class="stage-dev-badge stage-dev-alert">+' + sDev.toFixed(1) + '%</span>';
+    var val = Number(sDev);
+    if (!Number.isFinite(val)) {
+      return '<span class="stage-dev-badge stage-dev-muted">Sem orçamento</span>';
     }
-    if (sDev < -20) {
-      return '<span class="stage-dev-badge stage-dev-info">' + sDev.toFixed(1) + '%</span>';
+    if (val > 20) {
+      return '<span class="stage-dev-badge stage-dev-alert">+' + val.toFixed(1) + '%</span>';
     }
-    return '<span class="stage-dev-badge stage-dev-ok">' + sDev.toFixed(1) + '%</span>';
+    if (val < -20) {
+      return '<span class="stage-dev-badge stage-dev-info">' + val.toFixed(1) + '%</span>';
+    }
+    return '<span class="stage-dev-badge stage-dev-ok">' + val.toFixed(1) + '%</span>';
   }
 
   function computeStageProgress(sPlanned, sActual) {

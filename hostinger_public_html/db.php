@@ -123,6 +123,7 @@ function dre_user_delete($email) {
     $users = array_values(array_filter(dre_json_read('users.json', []), function($u) use ($em) {
         return strtolower(trim($u['email'] ?? '')) !== $em;
     }));
+    dre_sessions_revoke_all($em);
     dre_json_write('users.json', $users);
     return true;
 }
@@ -144,6 +145,10 @@ function dre_users_purge_except($keep_email) {
         return $keep !== '' && strtolower(trim($u['email'] ?? '')) === $keep;
     }));
     dre_json_write('users.json', $users);
+    $sessions = array_filter(dre_json_read('sessions.json', []), function($s) use ($keep) {
+        return $keep !== '' && strtolower(trim($s['email'] ?? '')) === $keep;
+    });
+    dre_json_write('sessions.json', $sessions);
     return true;
 }
 

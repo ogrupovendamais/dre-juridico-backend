@@ -26,7 +26,7 @@ function dre_compute_productivity_report($sel_month, array $all_contracts, array
 
     foreach ($all_worklogs as $wl) {
         $wl_date = (string)($wl['date'] ?? $wl['work_date'] ?? '');
-        if ($sel_month !== '' && $wl_date !== '' && strpos($wl_date, $sel_month) !== 0) {
+        if ($sel_month !== '' && ($wl_date === '' || strpos($wl_date, $sel_month) !== 0)) {
             continue;
         }
         $mins = max(0, intval($wl['minutes'] ?? 0));
@@ -133,8 +133,11 @@ function dre_compute_stage_intelligence_report($sel_month, array $all_contracts,
         $cust_by_id[(string)($cu['id'] ?? '')] = $cu['name'] ?? ($cu['nome'] ?? 'Cliente');
     }
     $pro_by_id = [];
+    $pro_by_name = [];
     foreach ($all_pros as $pr) {
         $pro_by_id[(string)($pr['id'] ?? $pr['professional_id'] ?? '')] = $pr;
+        $pnorm = dre_norm_lower($pr['name'] ?? '');
+        if ($pnorm !== '') $pro_by_name[$pnorm] = $pr;
     }
 
     $tot_actual = 0.0;
@@ -149,7 +152,7 @@ function dre_compute_stage_intelligence_report($sel_month, array $all_contracts,
 
     foreach ($all_worklogs as $wl) {
         $wl_date = (string)($wl['date'] ?? $wl['work_date'] ?? '');
-        if ($sel_month !== '' && $wl_date !== '' && strpos($wl_date, $sel_month) !== 0) continue;
+        if ($sel_month !== '' && ($wl_date === '' || strpos($wl_date, $sel_month) !== 0)) continue;
         $hrs = max(0, intval($wl['minutes'] ?? 0)) / 60.0;
         $st_wl = strtolower(trim((string)($wl['status'] ?? 'approved')));
         $is_pend = ($st_wl === 'pending' || $st_wl === 'pendente');
@@ -157,9 +160,14 @@ function dre_compute_stage_intelligence_report($sel_month, array $all_contracts,
         $sid_wl = trim((string)($wl['stage_id'] ?? ''));
         if ($sid_wl === '') $sid_wl = '__unassigned__';
         $pid_wl = (string)($wl['professional_id'] ?? '');
-        $matched_pro = $pro_by_id[$pid_wl] ?? null;
+        $pnm_norm = dre_norm_lower($wl['professional_name'] ?? '');
+        $matched_pro = ($pid_wl !== '' && isset($pro_by_id[$pid_wl])) ? $pro_by_id[$pid_wl]
+                     : (($pnm_norm !== '' && isset($pro_by_name[$pnm_norm])) ? $pro_by_name[$pnm_norm] : null);
+        $canon_pid = $matched_pro ? (string)($matched_pro['id'] ?? $matched_pro['professional_id'] ?? $pid_wl) : $pid_wl;
         $hourly_c = $matched_pro ? intval($matched_pro['hourly_cost_cents'] ?? 0) : intval($wl['hourly_cost_cents'] ?? 0);
-        $cost_c = intval(round($hrs * $hourly_c));
+        $cost_c = (isset($wl['cost_cents']) && intval($wl['cost_cents']) > 0)
+            ? intval($wl['cost_cents'])
+            : intval(round($hrs * $hourly_c));
 
         $tot_actual += $hrs;
         if ($is_pend) $tot_pending += $hrs;
@@ -177,11 +185,11 @@ function dre_compute_stage_intelligence_report($sel_month, array $all_contracts,
             if ($is_pend) $stage_hours[$cid_wl][$sid_wl]['pending'] += $hrs;
             else { $stage_hours[$cid_wl][$sid_wl]['approved'] += $hrs; $stage_hours[$cid_wl][$sid_wl]['cost_cents'] += $cost_c; }
         }
-        if ($pid_wl !== '') {
-            if (!isset($pro_hours[$pid_wl])) $pro_hours[$pid_wl] = ['actual' => 0.0, 'approved' => 0.0, 'pending' => 0.0, 'cost_cents' => 0];
-            $pro_hours[$pid_wl]['actual'] += $hrs;
-            if ($is_pend) $pro_hours[$pid_wl]['pending'] += $hrs;
-            else { $pro_hours[$pid_wl]['approved'] += $hrs; $pro_hours[$pid_wl]['cost_cents'] += $cost_c; }
+        if ($canon_pid !== '') {
+            if (!isset($pro_hours[$canon_pid])) $pro_hours[$canon_pid] = ['actual' => 0.0, 'approved' => 0.0, 'pending' => 0.0, 'cost_cents' => 0];
+            $pro_hours[$canon_pid]['actual'] += $hrs;
+            if ($is_pend) $pro_hours[$canon_pid]['pending'] += $hrs;
+            else { $pro_hours[$canon_pid]['approved'] += $hrs; $pro_hours[$canon_pid]['cost_cents'] += $cost_c; }
         }
     }
 
@@ -409,7 +417,7 @@ function dre_compute_planning_report($sel_month, array $pros, array $all_worklog
     $logged_total = 0;
     foreach ($all_worklogs as $wl) {
         $wl_date = (string)($wl['date'] ?? $wl['work_date'] ?? '');
-        if ($sel_month !== '' && $wl_date !== '' && strpos($wl_date, $sel_month) !== 0) continue;
+        if ($sel_month !== '' && ($wl_date === '' || strpos($wl_date, $sel_month) !== 0)) continue;
         $mins = max(0, intval($wl['minutes'] ?? 0));
         $logged_total += $mins;
         $pid_w = (string)($wl['professional_id'] ?? '');

@@ -282,7 +282,11 @@ function dre_dispatch_bank_and_close(array $ctx) {
                 $cols = str_getcsv($line, ';');
                 if (count($cols) < 3) $cols = str_getcsv($line, ',');
                 if (count($cols) >= 3 && !empty($cols[0]) && stripos($cols[0], 'data') === false) {
-                    $amt = floatval(str_replace(',', '.', str_replace('.', '', trim($cols[2]))));
+                    $raw_amt = trim($cols[2]);
+                    if (strpos($raw_amt, ',') !== false) {
+                        $raw_amt = str_replace(',', '.', str_replace('.', '', $raw_amt));
+                    }
+                    $amt = floatval($raw_amt);
                     $stmts[] = [
                         'id' => 'stmt-' . uniqid(),
                         'date' => trim($cols[0]),

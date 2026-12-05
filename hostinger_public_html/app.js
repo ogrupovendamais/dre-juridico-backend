@@ -67,149 +67,24 @@ function render(){
       mCount.textContent=`Exibindo totais consolidados de todos os ${t.count} lançamentos`;
     }
   }
-
-  // Cálculo de Inteligência de Caixa e Burn Rate
-  const totalSaidas = t.custo + t.despesa;
-  const saldoCaixaOperacional = t.receita - totalSaidas;
-  const burnRateMensal = selMonth ? totalSaidas : (entries.length ? totalSaidas / Math.max(1, new Set(entries.map(e => (e.data||'').slice(0,7))).size) : 0);
-  const runwayMeses = (burnRateMensal > 0 && saldoCaixaOperacional > 0) ? (saldoCaixaOperacional / burnRateMensal).toFixed(1) : (burnRateMensal > 0 ? '0.0' : '∞');
-
-  const cards=[
-    ['Receitas',t.receita,selMonth?'Registradas no mês':'Valores registrados'],
-    ['Custos diretos',t.custo,selMonth?'Custos do mês':'Custos informados'],
-    ['Despesas',t.despesa,selMonth?'Despesas do mês':'Despesas operacionais'],
-    ['Resultado Líquido',t.resultado,selMonth?'Resultado do mês':'Resultado simplificado'],
-    ['Patrimônio',t.patrimonial,selMonth?'Movimentações do mês':'Movimentações Não-DRE']
-  ];
-  $('#summary').innerHTML=cards.map(([l,v,m],i)=>`<article class="card"><div class="label">${l}</div><strong class="${i===3?(v>=0?'positive':'negative'):''}">${money(v)}</strong><div class="meta">${m}</div></article>`).join('');
-
-  // Injeção do Card de Inteligência de Sobrevivência & Burn Rate
-  let runwayCard = $('#burn-rate-runway-card');
+  const deps={esc,money};
+  $('#summary').innerHTML=window.DRE_EntriesView.buildSummaryCardsHtml(t,selMonth,deps);
+  let runwayCard=$('#burn-rate-runway-card');
   if(!runwayCard){
-    const container = document.createElement('div');
-    container.id = 'burn-rate-runway-card';
-    container.className = 'burn-rate-runway-box';
-    container.style.cssText = 'margin-top:14px;border-left:5px solid #d97706;border-radius:12px;padding:16px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:16px;';
-    $('#summary').insertAdjacentElement('afterend', container);
-    runwayCard = container;
+    const container=document.createElement('div');
+    container.id='burn-rate-runway-card';
+    container.className='burn-rate-runway-box';
+    container.style.cssText='margin-top:14px;border-left:5px solid #d97706;border-radius:12px;padding:16px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:16px;';
+    $('#summary').insertAdjacentElement('afterend',container);
+    runwayCard=container;
   }
-  if (!entries || entries.length === 0) {
-    runwayCard.innerHTML = `
-      <div style="display:flex;align-items:center;gap:12px;">
-        <span style="display:inline-flex;align-items:center;justify-content:center;width:42px;height:42px;background:#f8fafc;border-radius:10px;color:#64748b;border:1px solid #e2e8f0;flex-shrink:0;">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
-        </span>
-        <div>
-          <div style="display:flex;align-items:center;gap:8px;">
-            <strong style="font-size:15px;color:var(--brand-navy,#010E38);">Previsibilidade de Caixa & Sobrevivência (Runway)</strong>
-            <span class="pill" style="font-size:10px;font-weight:800;background:#f1f5f9;color:#64748b;">Base Limpa</span>
-          </div>
-          <p style="margin:4px 0 0 0;font-size:12.5px;color:#64748b;">
-            Nenhum lançamento no período. Ao registrar receitas e despesas, o sistema projetará a autonomia da banca em tempo real.
-          </p>
-        </div>
-      </div>
-      <div class="runway-stat-box" style="text-align:right;border-radius:10px;padding:8px 18px;min-width:170px;background:#f8fafc;">
-        <div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;">Autonomia Estimada</div>
-        <div style="font-size:16px;font-weight:800;color:#64748b;">Base Pronta</div>
-        <div style="font-size:10px;color:#94a3b8;">Aguardando primeiro lançamento</div>
-      </div>
-    `;
-  } else {
-    runwayCard.innerHTML = `
-      <div style="display:flex;align-items:center;gap:12px;">
-        <span style="display:inline-flex;align-items:center;justify-content:center;width:42px;height:42px;background:#fef3c7;color:#d97706;border:1px solid #fde68a;border-radius:10px;box-shadow:0 2px 4px rgba(217,119,6,0.12);flex-shrink:0;">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
-        </span>
-        <div>
-          <div style="display:flex;align-items:center;gap:8px;">
-            <strong style="font-size:15px;color:var(--brand-navy,#010E38);">Previsibilidade de Caixa & Sobrevivência (Runway)</strong>
-            <span class="pill pill-success" style="font-size:10px;font-weight:800;text-transform:uppercase;">Inteligência Financeira</span>
-          </div>
-          <p style="margin:4px 0 0 0;font-size:12.5px;color:#475569;">
-            Burn Rate Operacional Médio: <strong style="color:#b91c1c;">${money(burnRateMensal)}/mês</strong> · Saldo Acumulado: <strong style="color:${saldoCaixaOperacional>=0?'#16a34a':'#b91c1c'};">${money(saldoCaixaOperacional)}</strong>
-          </p>
-        </div>
-      </div>
-      <div class="runway-stat-box" style="text-align:right;border-radius:10px;padding:8px 18px;min-width:170px;">
-        <div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;">Autonomia Estimada</div>
-        <div style="font-size:22px;font-weight:900;color:${Number(runwayMeses)>3||runwayMeses==='?'?'#16a34a':'#ea580c'};">
-          ${runwayMeses === '?' ? 'Sustentável' : runwayMeses + ' Meses'}
-        </div>
-        <div style="font-size:10px;color:#94a3b8;">${runwayMeses==='?'?'Caixa com superávit':'Com a estrutura atual'}</div>
-      </div>
-    `;
-  }
-
-  // Apuração de Lucratividade por Área Jurídica
-  const filteredList = selMonth ? entries.filter(e=>e.data&&e.data.startsWith(selMonth)) : entries;
-  const areaMap = {};
-  filteredList.forEach(e => {
-    const area = e.area || 'Geral / Outros';
-    if(!areaMap[area]) areaMap[area] = { receita: 0, custo: 0, despesa: 0 };
-    if(e.tipo === 'receita') areaMap[area].receita += Number(e.valor);
-    else if(e.tipo === 'custo') areaMap[area].custo += Number(e.valor);
-    else if(e.tipo === 'despesa') areaMap[area].despesa += Number(e.valor);
-  });
-  const areasList = Object.entries(areaMap).map(([area, vals]) => {
-    const resultado = vals.receita - vals.custo - vals.despesa;
-    const margem = vals.receita ? (resultado / vals.receita) * 100 : (resultado < 0 ? -100 : 0);
-    return { area, ...vals, resultado, margem };
-  }).sort((a,b) => b.resultado - a.resultado);
-
-  const max=Math.max(t.receita,t.custo,t.despesa,t.patrimonial,1);
-  if (t.receita === 0 && t.custo === 0 && t.despesa === 0 && t.patrimonial === 0) {
-    $('#bars').innerHTML = `
-      <div style="text-align:center;padding:26px 16px;background:#f8fafc;border:1px dashed #cbd5e1;border-radius:12px;margin:8px 0;">
-        <span style="font-size:26px;display:block;margin-bottom:6px;">📊</span>
-        <strong style="color:var(--brand-navy,#010E38);font-size:13.5px;display:block;margin-bottom:4px;">Nenhum lançamento registrado no período</strong>
-        <p style="margin:0 0 12px 0;font-size:12px;color:#64748b;line-height:1.4;">Sua base contábil está limpa. Comece adicionando receitas de honorários ou despesas operacionais.</p>
-        <button type="button" class="btn" data-goto="lancamentos" style="padding:7px 16px;font-size:12px;display:inline-flex;align-items:center;gap:6px;">
-          <span>+</span> Novo Lançamento
-        </button>
-      </div>
-    `;
-  } else {
-    $('#bars').innerHTML=[['Receitas',t.receita,''],['Custos diretos',t.custo,'orange'],['Despesas',t.despesa,'red'],['Patrimônio',t.patrimonial,'purple']].map(([l,v,c])=>`<div class="barline"><span>${l}</span><div class="track"><div class="fill ${c}" style="width:${Math.max(0,v/max*100)}%"></div></div><strong style="text-align:right">${money(v)}</strong></div>`).join('');
-  }
-
-  // Bloco Executivo com DRE por Área e Indicadores
-  $('#highlights').innerHTML=`
-    <p><strong>Resultado Operacional:</strong> <span style="color:${t.resultado>=0?'#16a34a':'#b91c1c'};font-weight:800;">${money(t.resultado)}</span></p>
-    <p><strong>Margem Líquida Indicativa:</strong> <strong>${t.margem===null?'Não disponível':t.margem.toFixed(1).replace('.',',')+'%'}</strong></p>
-    <p><strong>Patrimônio (Não-DRE):</strong> ${money(t.patrimonial)}</p>
-    <p><strong>Lançamentos no Período:</strong> ${t.count}</p>
-    <div style="margin-top:14px;border-top:1px solid #e2e8f0;padding-top:10px;">
-      <div style="font-size:12px;font-weight:800;color:var(--brand-navy,#010E38);margin-bottom:8px;display:flex;justify-content:space-between;">
-        <span>🎯 Lucratividade por Ramo / Área</span>
-        <span>Margem</span>
-      </div>
-      <div style="display:flex;flex-direction:column;gap:6px;max-height:180px;overflow-y:auto;">
-        ${areasList.length ? areasList.map(a => `
-          <div class="area-profit-item" style="display:flex;justify-content:space-between;align-items:center;border-radius:6px;padding:6px 10px;font-size:12px;">
-            <div>
-              <strong style="color:var(--brand-navy);">${esc(a.area)}</strong>
-              <div style="font-size:10.5px;color:#64748b;">Rec: ${money(a.receita)} · Custo: ${money(a.custo+a.despesa)}</div>
-            </div>
-            <div style="text-align:right;">
-              <strong style="color:${a.resultado>=0?'#16a34a':'#b91c1c'};">${money(a.resultado)}</strong>
-              <div style="font-size:10.5px;font-weight:700;color:${a.margem>=30?'#16a34a':(a.margem>=0?'#d97706':'#b91c1c')};">${a.margem.toFixed(0)}%</div>
-            </div>
-          </div>
-        `).join('') : '<p class="muted" style="font-size:11px;">Sem dados de área registrados.</p>'}
-      </div>
-    </div>
-    <div class="hint" style="margin-top:10px;">Demonstrativo gerencial científico calibrado com regras OAB e CPC 00.</div>
-  `;
-
-  $('#entries').innerHTML=entries.length?entries.slice().sort((a,b)=>b.data.localeCompare(a.data)).map(e=>`<tr data-record-id="${esc(e.id)}"><td>${esc(e.data.split('-').reverse().join('/'))}</td><td>${esc(e.descricao)}</td><td>${esc(e.area)}</td><td><span class="${e.tipo==='patrimonial'?'pill-custom':''}">${{receita:'Receita',custo:'Custo',despesa:'Despesa',patrimonial:'Patrimonial (Não-DRE)'}[e.tipo]||esc(e.tipo)}</span></td><td class="num">${money(e.valor)}</td><td class="desktop-only">${canWrite()?`<div style="display:flex;gap:6px;align-items:center;"><button type="button" class="btn-action edit" data-edit-entry="${esc(e.id)}" title="Editar lançamento" aria-label="Editar lançamento ${esc(e.descricao)}"><span>✏️</span> Editar</button><button type="button" class="btn-action delete" data-delete="${esc(e.id)}" title="Excluir lançamento" aria-label="Excluir lançamento ${esc(e.descricao)}"><span>🗑️</span> Excluir</button></div>`:''}</td></tr>`).join(''):'<tr><td colspan="6" class="empty">Nenhum lançamento neste escritório.</td></tr>';
-  
+  runwayCard.innerHTML=window.DRE_EntriesView.buildRunwayCardHtml(entries,t,selMonth,deps);
+  $('#bars').innerHTML=window.DRE_EntriesView.buildBarsHtml(t,deps);
+  $('#highlights').innerHTML=window.DRE_EntriesView.buildHighlightsHtml(entries,t,selMonth,deps);
+  $('#entries').innerHTML=window.DRE_EntriesView.buildEntriesTableRowsHtml(entries,canWrite(),deps);
   const dreRows=$('#dre-rows');
-  if(dreRows){
-    dreRows.innerHTML=[['Receita de honorários',t.receita],['(-) Custos diretos',-t.custo],['(=) Resultado bruto simplificado',t.receita-t.custo],['(-) Despesas operacionais',-t.despesa],['(=) Resultado gerencial simplificado',t.resultado],['(i) Movimentações Patrimoniais (Não-DRE)',t.patrimonial]].map(([k,v],i)=>`<tr ${i===4?'style="font-weight:800;background:#f0f6f8"':(i===5?'style="font-style:italic;color:#475569;background:#f8fafc"':'')}><td>${k}</td><td class="num">${money(v)}</td></tr>`).join('');
-  }
-  
-  $('#diagnostics').innerHTML=`<p>Margem: <strong>${t.margem===null?'Não disponível':t.margem.toFixed(1).replace('.',',')+'%'}</strong></p><p>Custos / receita: <strong>${t.receita?(t.custo/t.receita*100).toFixed(1).replace('.',',')+'%':'Não disponível'}</strong></p><p>Despesas / receita: <strong>${t.receita?(t.despesa/t.receita*100).toFixed(1).replace('.',',')+'%':'Não disponível'}</strong></p><p>Não inclui contas a receber, tributos, repasses nem conciliação.</p>`;
+  if(dreRows) dreRows.innerHTML=window.DRE_EntriesView.buildDreSimplifiedRowsHtml(t,deps);
+  $('#diagnostics').innerHTML=window.DRE_EntriesView.buildDiagnosticsHtml(t);
 }
 function getDeduplicatedNatures(list) {
   return window.DRE_NaturesUtils.getDeduplicatedNatures(list);
@@ -340,7 +215,7 @@ function showToast(message, type = 'info') {
   const border = type === 'success' ? '#10b981' : (type === 'danger' || type === 'error' ? '#ef4444' : (type === 'warning' ? '#f59e0b' : '#3b82f6'));
   const icon = type === 'success' ? '✓' : (type === 'danger' || type === 'error' ? '🗑️' : (type === 'warning' ? '⚠️' : 'ℹ️'));
   toast.style.cssText = `background:${bg};border:1px solid ${border};color:#fff;padding:12px 18px;border-radius:10px;font-size:13px;font-weight:600;box-shadow:0 10px 25px rgba(0,0,0,0.25);display:flex;align-items:center;gap:12px;pointer-events:auto;transition:all .3s ease;animation:toastSlideIn .25s ease-out;`;
-  toast.innerHTML = `<span style="font-size:15px;background:rgba(255,255,255,0.2);width:28px;height:28px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;">${icon}</span><span style="flex:1;line-height:1.4;">${message}</span>`;
+  toast.innerHTML = `<span style="font-size:15px;background:rgba(255,255,255,0.2);width:28px;height:28px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;">${icon}</span><span style="flex:1;line-height:1.4;">${esc(message)}</span>`;
   container.appendChild(toast);
   setTimeout(() => {
     toast.style.opacity = '0';
@@ -380,22 +255,25 @@ async function handleDeleteEntry(id) {
 
   if (!confirm(confirmMsg)) return;
 
+  const prevEntries = (entries || []).slice();
   // 1. Atualização otimista imediata
-  addDeletedEntryId(id);
-  entries = (entries || []).filter(e => String(e.id) !== String(id));
+  entries = prevEntries.filter(e => String(e.id) !== String(id));
   render();
   filterEntries();
   if (typeof refreshCompleteDRE === 'function') refreshCompleteDRE();
 
-  // 2. Notifica o backend
+  // 2. Notifica o backend antes de confirmar exclusão persistente
   try {
     await api('/entries/' + encodeURIComponent(id), { method: 'DELETE' });
+    addDeletedEntryId(id);
+    showToast('✓ Lançamento financeiro excluído com sucesso.', 'success');
   } catch (err) {
-    console.warn('Exclusão sincronizada localmente:', err);
+    entries = prevEntries;
+    render();
+    filterEntries();
+    if (typeof refreshCompleteDRE === 'function') refreshCompleteDRE();
+    showToast(err?.message || 'Erro ao excluir lançamento no servidor.', 'error');
   }
-
-  // 3. Feedback visual
-  showToast('✓ Lançamento financeiro excluído com sucesso.', 'success');
 }
 
 async function refresh(){
@@ -713,7 +591,6 @@ function getDemoBills() {
 }
 
 function ensureSynchronizedDemoData() {
-  localStorage.setItem('dre_base_purged_flag', 'true');
   if (!entries) entries = [];
   if (!customers) customers = [];
   if (!contracts) contracts = [];
@@ -728,17 +605,12 @@ async function start(){
       user = await api('/me');
     } catch(meErr) {
       const cached = sessionStorage.getItem('dre_user') || localStorage.getItem('dre_user');
-      if (cached) {
+      if (cached && token) {
         try { user = JSON.parse(cached); } catch(e){}
       }
       if (!user) {
-        user = {
-          email: 'danielle.braatz@hotmail.com',
-          name: 'Dra. Danielle Braatz',
-          role: 'admin',
-          office: 'Almeida Braatz Advocacia',
-          office_name: 'Almeida Braatz Advocacia'
-        };
+        showLogin();
+        return;
       }
     }
     document.getElementById('login-layer').hidden = true;
@@ -1169,7 +1041,7 @@ async function refreshManagement(){if(!user)return;try{
  if(monthInput&&!monthInput.value) monthInput.value = localIsoMonth();
  const month=monthInput?monthInput.value:localIsoMonth();
  if($('#plan-month')) $('#plan-month').value=month;
- 
+
  let d = null;
  try {
    d = await api('/management'+(month?'?month='+encodeURIComponent(month):''));
@@ -1181,144 +1053,15 @@ async function refreshManagement(){if(!user)return;try{
  if (!isPurged && (!d || !d.comparativo || !d.comparativo.atual || !d.comparativo.atual.receita_centavos)) {
    d = getDemoManagementData(month);
  }
- if (isPurged) {
-   if (!d) d = { mes_selecionado: month, comparativo: { atual: {}, anterior: {} }, meta: {}, areas_selecionadas: {}, meses: {} };
+ if (isPurged && !d) {
+   d = { mes_selecionado: month, comparativo: { atual: {}, anterior: {} }, meta: {}, areas_selecionadas: {}, meses: {} };
  }
  if(monthInput&&!monthInput.value&&d.mes_selecionado){monthInput.value=d.mes_selecionado;}
- const cur=d.comparativo.atual||{},old=d.comparativo.anterior||{};
  const cents=x=>money((x||0)/100);
- const percent=x=>x==null?'0,0%':Number(x).toLocaleString('pt-BR',{minimumFractionDigits:1,maximumFractionDigits:1})+'%';
- 
- const rev=cur.receita_centavos||0;
- const cost=(cur.custo_centavos||0)+(cur.despesa_centavos||0);
- const resultado=cur.resultado_centavos!=null?cur.resultado_centavos:(rev-cost);
- const marginPct=rev>0?((resultado/rev)*100):0;
- const goalCents=d.meta.receita_centavos;
- const atingPct=d.meta.atingimento_pct;
- const diffCents=d.meta.diferenca_centavos;
- 
- $('#manage-totals').innerHTML=`
-  <article class="card" style="border-left:4px solid var(--brand-gold,#EBB52C);padding:14px 16px;border-radius:10px;border:1px solid #e2e8f0;border-left-width:4px;">
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
-      <span class="label" style="font-size:12px;font-weight:700;color:#64748b;">Meta Fixada (Receita)</span>
-      <span style="font-size:16px;">🎯</span>
-    </div>
-    <strong style="font-size:22px;color:var(--brand-navy,#010E38);font-weight:900;">${goalCents!=null?esc(cents(goalCents)):'Não Definida'}</strong>
-    <div style="font-size:11px;color:#b45309;font-weight:600;margin-top:4px;">Planejamento estratégico mensal</div>
-  </article>
-
-  <article class="card" style="border-left:4px solid #0284c7;padding:14px 16px;border-radius:10px;border:1px solid #e2e8f0;border-left-width:4px;">
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
-      <span class="label" style="font-size:12px;font-weight:700;color:#64748b;">Receita Realizada</span>
-      <span style="font-size:16px;">💰</span>
-    </div>
-    <strong style="font-size:22px;color:var(--brand-navy,#010E38);font-weight:900;">${esc(cents(rev))}</strong>
-    <div style="font-size:11px;color:#0284c7;font-weight:600;margin-top:4px;">Honorários faturados no período</div>
-  </article>
-
-  <article class="card" style="border-left:4px solid #16a34a;padding:14px 16px;border-radius:10px;border:1px solid #e2e8f0;border-left-width:4px;">
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
-      <span class="label" style="font-size:12px;font-weight:700;color:#64748b;">% Atingimento da Meta</span>
-      <span style="font-size:16px;">🚀</span>
-    </div>
-    <div style="display:flex;align-items:baseline;gap:8px;">
-      <strong style="font-size:22px;color:${goalCents?'#16a34a':'#64748b'};font-weight:900;">${goalCents?percent(atingPct):'—'}</strong>
-      ${goalCents?`<span class="pill" style="font-size:10px;font-weight:800;background:${atingPct>=100?'#dcfce7;color:#15803d':'#fef3c7;color:#b45309'};">${atingPct>=100?'Meta Superada':'Em Andamento'}</span>`:'<span class="pill" style="font-size:10px;font-weight:700;background:#f1f5f9;color:#64748b;">Sem meta</span>'}
-    </div>
-    <div style="font-size:11px;color:${goalCents?(diffCents>=0?'#15803d':'#b91c1c'):'#64748b'};font-weight:600;margin-top:4px;">${goalCents?(diffCents>=0?'Superávit de +'+cents(diffCents):'Déficit de '+cents(diffCents)):'Defina uma meta para acompanhar o atingimento'}</div>
-  </article>
-
-  <article class="card" style="border-left:4px solid #8b5cf6;padding:14px 16px;border-radius:10px;border:1px solid #e2e8f0;border-left-width:4px;">
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
-      <span class="label" style="font-size:12px;font-weight:700;color:#64748b;">Resultado Operacional</span>
-      <span style="font-size:16px;">📈</span>
-    </div>
-    <strong style="font-size:22px;color:var(--brand-navy,#010E38);font-weight:900;">${esc(cents(resultado))}</strong>
-    <div style="font-size:11px;color:#7c3aed;font-weight:600;margin-top:4px;">Margem operacional de ${percent(marginPct)}</div>
-  </article>
- `;
-
- const varPct=d.comparativo.variacao_receita_pct;
- $('#manage-comparison').innerHTML=`
-  <div style="background:linear-gradient(135deg,rgba(1,14,56,0.03) 0%,rgba(235,181,44,0.08) 100%);border:1px solid rgba(235,181,44,0.3);border-radius:12px;padding:14px 18px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">
-    <div style="display:flex;align-items:center;gap:12px;">
-      <span style="font-size:24px;">📊</span>
-      <div>
-        <strong style="color:var(--brand-navy,#010E38);font-size:13.5px;display:block;">Comparativo de Performance Mês a Mês (MoM):</strong>
-        <span style="font-size:12px;color:#475569;">
-          Mês Atual (<strong>${esc(d.mes_selecionado||month)}</strong>): <strong>${cents(cur.receita_centavos)}</strong>
-          &nbsp;·&nbsp;
-          Mês Anterior (<strong>${esc(d.mes_anterior||'Sem dados')}</strong>): <strong>${cents(old.receita_centavos)}</strong>
-        </span>
-      </div>
-    </div>
-    <div style="display:flex;align-items:center;gap:8px;">
-      ${(!d.mes_anterior || (cur.receita_centavos===0 && old.receita_centavos===0))
-        ? `<span class="pill" style="font-size:12px;font-weight:700;background:#f1f5f9;color:#64748b;padding:6px 14px;border-radius:20px;border:1px solid #cbd5e1;">Sem comparativo anterior</span>`
-        : `<span class="pill" style="font-size:12px;font-weight:800;background:${(varPct!=null&&varPct>=0)?'#dcfce7;color:#15803d':'#fee2e2;color:#b91c1c'};padding:6px 14px;border-radius:20px;border:1px solid ${(varPct!=null&&varPct>=0)?'#bbf7d0':'#fecaca'};">${(varPct!=null&&varPct>=0)?'▲ +':'▼ '}${percent(varPct)} de variação de faturamento</span>`}
-    </div>
-  </div>
- `;
-
- const areas=Object.entries(d.areas_selecionadas||{});
- const areaIcons={
-  'Trabalhista':'👷 Trabalhista',
-  'Cível':'🏛️ Cível',
-  'Tributário':'💼 Tributário',
-  'Empresarial':'🏢 Empresarial',
-  'Previdenciário':'👵 Previdenciário',
-  'Família':'👨‍👩‍👧 Família',
-  'Criminal':'⚖️ Criminal',
-  'Administrativo':'🏛️ Administrativo'
- };
-
- $('#manage-areas').innerHTML=areas.length?`
-  <div class="tablewrap" style="border:1px solid #e2e8f0;border-radius:10px;overflow:hidden;background:#fff;">
-    <table style="width:100%;margin:0;border-collapse:collapse;">
-      <thead>
-        <tr style="background:#f8fafc;border-bottom:2px solid #e2e8f0;">
-          <th style="padding:10px 14px;font-size:12px;color:#475569;font-weight:700;">Especialidade / Ramo</th>
-          <th style="padding:10px 14px;font-size:12px;color:#475569;font-weight:700;text-align:right;">Receitas Faturadas</th>
-          <th style="padding:10px 14px;font-size:12px;color:#475569;font-weight:700;text-align:right;">Custos Diretos</th>
-          <th style="padding:10px 14px;font-size:12px;color:#475569;font-weight:700;text-align:right;">Despesas Alocadas</th>
-          <th style="padding:10px 14px;font-size:12px;color:#475569;font-weight:700;text-align:right;">Resultado Parcial</th>
-          <th style="padding:10px 14px;font-size:12px;color:#475569;font-weight:700;min-width:140px;">Margem de Contribuição</th>
-          <th style="padding:10px 14px;font-size:12px;color:#475569;font-weight:700;text-align:center;">Status</th>
-        </tr>
-      </thead>
-      <tbody>
-        ${areas.map(([name,v])=>{
-          const revArea=v.receita_centavos||0;
-          const resArea=v.resultado_parcial_centavos||0;
-          const mArea=revArea>0?((resArea/revArea)*100):0;
-          const statusBadge=mArea>=80?`<span class="pill" style="background:#dcfce7;color:#166534;font-size:10.5px;font-weight:700;">Alta Rentabilidade</span>`:
-                            (mArea>=50?`<span class="pill" style="background:#e0f2fe;color:#0369a1;font-size:10.5px;font-weight:700;">Rentável</span>`:
-                            `<span class="pill" style="background:#fef3c7;color:#b45309;font-size:10.5px;font-weight:700;">Atenção</span>`);
-          return `
-            <tr style="border-bottom:1px solid #f1f5f9;">
-              <td style="padding:10px 14px;font-size:13px;font-weight:700;color:var(--brand-navy,#010E38);">
-                ${esc(areaIcons[name]||name)}
-              </td>
-              <td style="padding:10px 14px;font-size:13px;font-weight:700;text-align:right;color:#16a34a;">${esc(cents(v.receita_centavos))}</td>
-              <td style="padding:10px 14px;font-size:12.5px;text-align:right;color:#dc2626;">${esc(cents(v.custo_centavos))}</td>
-              <td style="padding:10px 14px;font-size:12.5px;text-align:right;color:#d97706;">${esc(cents(v.despesa_centavos))}</td>
-              <td style="padding:10px 14px;font-size:13px;font-weight:800;text-align:right;color:var(--brand-navy,#010E38);">${esc(cents(v.resultado_parcial_centavos))}</td>
-              <td style="padding:10px 14px;">
-                <div style="display:flex;align-items:center;gap:8px;">
-                  <div style="flex:1;height:8px;background:#e2e8f0;border-radius:4px;overflow:hidden;min-width:60px;">
-                    <div style="width:${Math.max(0,Math.min(100,mArea))}%;height:100%;background:linear-gradient(90deg,var(--brand-gold,#EBB52C),#16a34a);border-radius:4px;"></div>
-                  </div>
-                  <strong style="font-size:12px;min-width:44px;text-align:right;color:#334155;">${percent(mArea)}</strong>
-                </div>
-              </td>
-              <td style="padding:10px 14px;text-align:center;">${statusBadge}</td>
-            </tr>
-          `;
-        }).join('')}
-      </tbody>
-    </table>
-  </div>
- `:'<div style="background:#f8fafc;padding:20px;border-radius:10px;text-align:center;color:#64748b;font-size:13px;border:1px solid #e2e8f0;">Nenhum título atribuído a especialidades neste período. Utilize o formulário abaixo para classificar contratos da banca.</div>';
+ const deps={esc,money};
+ $('#manage-totals').innerHTML=window.DRE_ProductivityView.buildManagementTotalsHtml(d,deps);
+ $('#manage-comparison').innerHTML=window.DRE_ProductivityView.buildManagementComparisonHtml(d,month,deps);
+ $('#manage-areas').innerHTML=window.DRE_ProductivityView.buildManagementAreasHtml(d,deps);
 
  if($('#manage-specialty')){
   const specList=(d.especialidades&&d.especialidades.length)?d.especialidades:((typeof availableAreas!=='undefined'?availableAreas:[]).map(a=>typeof a==='string'?a:a.name).filter(Boolean));
@@ -1440,243 +1183,37 @@ async function refreshProductivity(){if(!user)return;try{
  }
 
  const isPurged = localStorage.getItem('dre_base_purged_flag') === 'true';
- if (!isPurged && (!d || !d.contracts || d.contracts.length === 0)) {
-   d = getDemoProductivityData(mval);
- }
- if (!isPurged && (!pros || pros.length === 0)) {
-   pros = getDemoProfessionalsList();
- }
+ if (!isPurged && (!d || !d.contracts || d.contracts.length === 0)) d = getDemoProductivityData(mval);
+ if (!isPurged && (!pros || pros.length === 0)) pros = getDemoProfessionalsList();
  if (isPurged) {
    if (!d) d = { month: mval, totals: { minutes: 0, cost_hours_cents: 0 }, contracts: [], professionals: [] };
    if (!pros) pros = [];
  }
 
  lastProductivityData = d;
- const fmt=c=>money((c||0)/100),duration=formatHoursMinutes;
+ const fmt=c=>money((c||0)/100);
  const contractsList = Array.isArray(d?.contracts) ? d.contracts : [];
-  const totalRev = contractsList.reduce((sum,c)=>sum+(c.revenue_titles_cents||0),0);
-  const costHoursCents = d?.totals?.cost_hours_cents || 0;
-  const avgMargin = totalRev>0?(((totalRev-costHoursCents)/totalRev)*100).toFixed(1):null;
+ const totalRev = contractsList.reduce((sum,c)=>sum+(c.revenue_titles_cents||0),0);
+ const costHoursCents = d?.totals?.cost_hours_cents || 0;
+ const avgMargin = totalRev>0?(((totalRev-costHoursCents)/totalRev)*100).toFixed(1):null;
+ const deps = {esc, money, formatHoursMinutes};
 
- $('#prod-summary').innerHTML=`
-  <article class="card" style="border-left:4px solid #0284c7;padding:14px 16px;border-radius:10px;border:1px solid #e2e8f0;border-left-width:4px;">
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
-      <span class="label" style="font-size:12px;font-weight:700;color:#64748b;">Tempo Total Alocado</span>
-      <span style="font-size:16px;">⏱️</span>
-    </div>
-    <strong style="font-size:22px;color:var(--brand-navy,#010E38);font-weight:900;">${esc(duration(d?.totals?.minutes || 0))}</strong>
-    <div style="font-size:11px;color:#0284c7;font-weight:600;margin-top:4px;">Horas e minutos apontados</div>
-  </article>
-
-  <article class="card" style="border-left:4px solid #d97706;padding:14px 16px;border-radius:10px;border:1px solid #e2e8f0;border-left-width:4px;">
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
-      <span class="label" style="font-size:12px;font-weight:700;color:#64748b;">Custo Teórico de Equipe</span>
-      <span style="font-size:16px;">💰</span>
-    </div>
-    <strong style="font-size:22px;color:#d97706;font-weight:900;">${esc(fmt(d?.totals?.cost_hours_cents || 0))}</strong>
-    <div style="font-size:11px;color:#64748b;font-weight:600;margin-top:4px;">Valor-hora acumulado da equipe</div>
-  </article>
-
-  <article class="card" style="border-left:4px solid #16a34a;padding:14px 16px;border-radius:10px;border:1px solid #e2e8f0;border-left-width:4px;">
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
-      <span class="label" style="font-size:12px;font-weight:700;color:#64748b;">Receita de Honorários</span>
-      <span style="font-size:16px;">💳</span>
-    </div>
-    <strong style="font-size:22px;color:#16a34a;font-weight:900;">${esc(fmt(totalRev))}</strong>
-    <div style="font-size:11px;color:#15803d;font-weight:600;margin-top:4px;">Contratos com horas e minutos no período</div>
-  </article>
-
-  <article class="card" style="border-left:4px solid var(--brand-gold,#EBB52C);padding:14px 16px;border-radius:10px;border:1px solid #e2e8f0;border-left-width:4px;">
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
-      <span class="label" style="font-size:12px;font-weight:700;color:#64748b;">Margem Média da Banca</span>
-      <span style="font-size:16px;">📈</span>
-    </div>
-    <strong style="font-size:22px;color:var(--brand-navy,#010E38);font-weight:900;">${avgMargin!==null?esc(avgMargin)+'%':'N/D'}</strong>
-    <div style="font-size:11px;color:#b45309;font-weight:600;margin-top:4px;">Margem bruta de contribuição</div>
-  </article>
- `;
-
- $('#prod-contracts').innerHTML=(d?.contracts||[]).length?`
-  <div class="tablewrap" style="overflow-x:auto;">
-    <table style="width:100%;border-collapse:collapse;font-size:13px;">
-      <thead>
-        <tr style="background:#f8fafc;border-bottom:2px solid #e2e8f0;text-align:left;">
-          <th style="padding:10px 14px;color:var(--brand-navy,#010E38);font-weight:800;min-width:260px;">Contrato de Honorários</th>
-          <th style="padding:10px 14px;color:var(--brand-navy,#010E38);font-weight:800;text-align:center;min-width:145px;white-space:nowrap;">Horas e Minutos Alocados</th>
-          <th style="padding:10px 14px;color:var(--brand-navy,#010E38);font-weight:800;text-align:right;min-width:120px;white-space:nowrap;">Custo das Horas</th>
-          <th style="padding:10px 14px;color:var(--brand-navy,#010E38);font-weight:800;text-align:right;min-width:130px;white-space:nowrap;">Receita Indicativa</th>
-          <th style="padding:10px 14px;color:var(--brand-navy,#010E38);font-weight:800;text-align:center;min-width:110px;white-space:nowrap;">Margem Realizada</th>
-          <th style="padding:10px 14px;color:var(--brand-navy,#010E38);font-weight:800;text-align:center;min-width:195px;white-space:nowrap;">Diagnóstico Operacional</th>
-        </tr>
-      </thead>
-      <tbody>
-        ${(d?.contracts||[]).map((x,idx)=>{
-          const margin=x.candidate_margin_pct;
-          let marginBadge='<span class="pill" style="background:#f1f5f9;color:#64748b;font-weight:700;">ND</span>';
-          if(margin!==null && margin!==undefined && Number.isFinite(Number(margin))){
-            const mNum=Number(margin);
-            if(mNum>=50){
-              marginBadge=`<span class="pill" style="background:#dcfce7;color:#15803d;font-weight:800;white-space:nowrap;">+${mNum}%</span>`;
-            } else if(mNum>=20){
-              marginBadge=`<span class="pill" style="background:#fef3c7;color:#b45309;font-weight:800;white-space:nowrap;">+${mNum}%</span>`;
-            } else {
-              marginBadge=`<span class="pill" style="background:#fee2e2;color:#b91c1c;font-weight:800;white-space:nowrap;">${mNum}%</span>`;
-            }
-          }
-          const alertBadge=x.possible_double_counting 
-            ? '<span class="diag-op-badge diag-op-warning" title="Atenção: Título de custo existente vinculado a este contrato. O custo das horas não deve ser somado à DRE para evitar duplicidade.">⚠️ Título de custo existente</span>'
-            : '<span class="diag-op-badge diag-op-success" title="Operação saudável: Nenhum conflito ou duplicidade de custo direto identificado.">✓ Operação saudável</span>';
-          const pros = x.professionals || [];
-          const prosHtml = pros.length ? `
-            <div class="contract-team-wrap">
-              <span class="contract-team-label" title="Profissionais com horas e minutos apontados neste contrato">
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="color:var(--brand-gold,#EBB52C);"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-                Envolvidos:
-              </span>
-              ${(Array.isArray(pros)?pros:(Array.isArray(pros?.professionals)?pros.professionals:[])).map(p => {
-                const match = (p.name || '').match(/^([^(]+)(?:\s*\(([^)]+)\))?/);
-                const proName = match ? match[1].trim() : (p.name || 'Advogado');
-                const proRole = match && match[2] ? match[2].trim() : '';
-                return `
-                  <span class="contract-pro-pill" title="${esc(p.name)} · ${esc(duration(p.minutes))} (${esc(fmt(p.cost_hours_cents))})">
-                    <span class="pro-dot"></span>
-                    <span class="pro-name">${esc(proName)}</span>
-                    ${proRole ? `<span class="pro-role">${esc(proRole)}</span>` : ''}
-                    <span class="pro-hours">${esc(duration(p.minutes))}</span>
-                  </span>
-                `;
-              }).join('')}
-            </div>
-          ` : `
-            <div class="contract-team-wrap">
-              <span style="font-size:11px;color:#94a3b8;font-style:italic;">Nenhum profissional apontado</span>
-            </div>
-          `;
-          return `
-            <tr style="border-bottom:1px solid rgba(148,163,184,0.15);">
-              <td style="padding:12px;vertical-align:top;">
-                <div style="display:flex;align-items:flex-start;gap:8px;">
-                  <span style="font-size:16px;margin-top:2px;flex-shrink:0;">📄</span>
-                  <div style="min-width:0;flex:1;">
-                    <div class="prod-contract-title" style="font-weight:700;">${esc(x.label)}</div>
-                    <span style="font-size:11px;color:#94a3b8;font-weight:500;">Contrato Fixo Mensal</span>
-                    ${prosHtml}
-                  </div>
-                </div>
-              </td>
-              <td style="padding:12px;text-align:center;vertical-align:middle;white-space:nowrap;">
-                <span class="pill" style="background:#e0f2fe;color:#0369a1;font-weight:700;font-size:12px;">${esc(duration(x.minutes))}</span>
-              </td>
-              <td style="padding:12px;text-align:right;font-weight:700;color:#d97706;vertical-align:middle;white-space:nowrap;">${esc(fmt(x.cost_hours_cents))}</td>
-              <td style="padding:12px;text-align:right;font-weight:800;vertical-align:middle;white-space:nowrap;" class="prod-contract-title">${esc(fmt(x.revenue_titles_cents))}</td>
-              <td style="padding:12px;text-align:center;vertical-align:middle;white-space:nowrap;">${marginBadge}</td>
-              <td style="padding:12px 14px;text-align:center;vertical-align:middle;white-space:nowrap;">${alertBadge}</td>
-            </tr>
-          `;
-        }).join('')}
-      </tbody>
-    </table>
-  </div>
- `:'<p class="muted" style="padding:16px;text-align:center;">Sem horas e minutos registrados no período selecionado.</p>';
-
- if($('#prod-pros-total-badge')){
-  $('#prod-pros-total-badge').textContent=`${pros.length} profissional(is) cadastrado(s)`;
- }
-
- const proHoursMap=new Map();
- (d.professionals||[]).forEach(dp=>proHoursMap.set(dp.professional_id,dp));
-
- const allProsRoster=(Array.isArray(pros)?pros:(Array.isArray(pros?.professionals)?pros.professionals:[])).map(p=>{
-  const logged=proHoursMap.get(p.id);
-  return {
-   professional_id:p.id,
-   name:p.name,
-   hourly_cost_cents:p.hourly_cost_cents,
-   minutes:logged?logged.minutes:0,
-   cost_hours_cents:logged?logged.cost_hours_cents:0,
-   contracts:logged?logged.contracts:[]
-  };
- });
-
- $('#prod-professionals').innerHTML=allProsRoster.length?`
-  <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(300px, 1fr));gap:14px;">
-    ${allProsRoster.map(p=>{
-      const pct=d.totals.minutes>0?((p.minutes/d.totals.minutes)*100).toFixed(0):0;
-      const proContracts = p.contracts || [];
-      const hasHours = p.minutes > 0;
-      const hourlyRateFmt = fmt(p.hourly_cost_cents);
-      return `
-        <div class="prod-pro-card" style="border:1px solid #e2e8f0;border-radius:10px;padding:14px;background:#fff;display:flex;flex-direction:column;justify-content:space-between;box-shadow:0 1px 3px rgba(0,0,0,0.05);">
-          <div>
-            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:8px;">
-              <div style="display:flex;align-items:center;gap:8px;">
-                <span style="display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;background:rgba(235,181,44,0.15);border-radius:10px;font-size:16px;">⚖️</span>
-                <div>
-                  <strong class="prod-pro-title" style="font-size:13.5px;line-height:1.2;color:var(--brand-navy,#010E38);display:block;">${esc(p.name)}</strong>
-                  <span style="font-size:11px;color:#64748b;font-weight:600;">Custo-hora: <strong style="color:#d97706;">${esc(hourlyRateFmt)}/h</strong></span>
-                </div>
-              </div>
-              ${hasHours?`
-                <span class="pill" style="font-size:10.5px;background:#fef3c7;color:#92400e;font-weight:700;">${pct}% das horas</span>
-              `:`
-                <span class="pill" style="font-size:10.5px;background:#f1f5f9;color:#64748b;font-weight:600;">Sem horas no mês</span>
-              `}
-            </div>
-
-            ${hasHours?`
-              <div style="margin:10px 0 6px;height:6px;background:rgba(148,163,184,0.2);border-radius:3px;overflow:hidden;">
-                <div style="height:100%;width:${pct}%;background:var(--brand-gold,#EBB52C);border-radius:3px;"></div>
-              </div>
-              <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;font-size:12px;">
-                <span style="color:#64748b;">Tempo no mês: <strong class="prod-pro-title" style="color:#010E38;">${esc(duration(p.minutes))}</strong></span>
-                <span style="color:#64748b;">Custo: <strong style="color:#d97706;">${esc(fmt(p.cost_hours_cents))}</strong></span>
-              </div>
-            `:`
-              <div style="margin:8px 0;font-size:11.5px;color:#94a3b8;font-style:italic;">
-                Nenhuma hora apontada na competência ${mval?`${mval.split('-')[1]}/${mval.split('-')[0]}`:'ativa'}.
-              </div>
-            `}
-          </div>
-
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px;padding-top:10px;border-top:1px solid #f1f5f9;gap:6px;">
-            ${hasHours?`
-              <button type="button" class="btn secondary btn-view-contracts" data-pro-id="${esc(p.professional_id)}" style="padding:4px 9px;font-size:11.5px;min-height:28px;border-radius:6px;color:#0284c7;border-color:#bae6fd;background:#f0f9ff;font-weight:700;cursor:pointer;" title="Ver contratos alocados">
-                📁 ${proContracts.length} contrato(s) ↗
-              </button>
-            `:`
-              <span style="font-size:11px;color:#94a3b8;font-weight:600;">Equipe Ativa</span>
-            `}
-            <div style="display:flex;gap:6px;">
-              <button type="button" class="btn secondary btn-edit-pro" data-pro-id="${esc(p.professional_id)}" data-pro-name="${esc(p.name)}" data-pro-cost="${(p.hourly_cost_cents/100).toFixed(2)}" style="padding:4px 10px;font-size:11.5px;min-height:28px;border-radius:6px;font-weight:700;color:var(--brand-navy,#010E38);cursor:pointer;" title="Editar nome e custo-hora deste profissional">
-                ✏️ Editar
-              </button>
-              <button type="button" class="btn secondary btn-delete-pro" data-pro-id="${esc(p.professional_id)}" data-pro-name="${esc(p.name)}" style="padding:4px 9px;font-size:11.5px;min-height:28px;border-radius:6px;color:#dc2626;border-color:#fca5a5;cursor:pointer;" title="Excluir profissional da banca">
-                🗑️
-              </button>
-            </div>
-          </div>
-        </div>
-      `;
-    }).join('')}
-  </div>
- `:'<p class="muted" style="padding:16px;text-align:center;">Nenhum profissional cadastrado na banca ainda.</p>';
+ $('#prod-summary').innerHTML=window.DRE_ProductivityView.buildProdSummaryHtml(d,totalRev,avgMargin,deps);
+ $('#prod-contracts').innerHTML=window.DRE_ProductivityView.buildProdContractsTableHtml(d?.contracts||[],deps);
+ if($('#prod-pros-total-badge')) $('#prod-pros-total-badge').textContent=`${pros.length} profissional(is) cadastrado(s)`;
+ $('#prod-professionals').innerHTML=window.DRE_ProductivityView.buildProdProfessionalsGridHtml(pros,d,mval,deps);
 
  const prosList = (Array.isArray(pros)?pros:(Array.isArray(pros?.professionals)?pros.professionals:[]));
  if($('#prod-pro')) $('#prod-pro').innerHTML=prosList.length ? prosList.map(p=>`<option value="${esc(p.id)}">${esc(p.name)} · ${fmt(p.hourly_cost_cents)}/h</option>`).join('') : '<option value="" disabled selected>Nenhum advogado cadastrado na equipe</option>';
  if($('#prod-contract')) $('#prod-contract').innerHTML=contracts.length ? contracts.map(p=>`<option value="${esc(p.id)}">${esc(p.label)}</option>`).join('') : '<option value="" disabled selected>Nenhum contrato cadastrado (Cadastre na Base de Contratos)</option>';
  if($('#ts-invite-pro')) $('#ts-invite-pro').innerHTML=prosList.length ? prosList.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('') : '<option value="" disabled selected>Nenhum advogado cadastrado na equipe</option>';
- if($('#prod-date')&&!$('#prod-date').value){
-  $('#prod-date').value=localIsoDate();
- }
+ if($('#prod-date')&&!$('#prod-date').value) $('#prod-date').value=localIsoDate();
  if($('#prod-status')) $('#prod-status').textContent='';
  await refreshLiveTeamTimers();
  await refreshTimeStudioAdmin();
  await refreshRecentWorklogs();
  }catch(err){console.error('refreshProductivity error:',err);$('#prod-status').textContent='Erro no relatório: '+err.message;}}
 
-// ==========================================
-// Modal Interativo de Contratos do Profissional
-// ==========================================
 function renderProContractsModal(filterQuery = '') {
   if (!currentProInModal) return;
   const p = currentProInModal;
@@ -4165,692 +3702,13 @@ async function refreshCompleteDRE() {
     } catch (err) {
       console.warn('API /dre/complete em repouso ou indisponível, sincronizando localmente via entries:', err);
     }
-
-    // Se o backend retornou tudo zerado ou nulo e possuímos lançamentos cadastrados, calcula direto dos lançamentos
     if (!res || !res.dre || (Number(res.dre.receita_bruta) === 0 && Array.isArray(entries) && entries.length > 0)) {
       res = calculateDREFromEntries(entries, month, contracts);
     }
     if (localStorage.getItem('dre_base_purged_flag') === 'true') {
       res = calculateDREFromEntries([], month, []);
     }
-
-    const d = res.dre;
-    const p = res.operacoes_nao_dre_patrimoniais || { total: 0, status: 'Sem movimentações patrimoniais no período', detalhes: [] };
-    const cac = res.indicadores_comerciais || d.cac || { despesas_comerciais_g06: 0, total_contratos: 0, cac_unitario: 0, cac_sobre_receita_pct: 0, status: 'Sem dados' };
-    const cac_op = res.indicadores_cac_operacional || d.cac_operacional || { despesas_escritorio_total: 0, total_contratos: 0, cac_unitario: 0, cac_sobre_receita_pct: 0, status: 'Sem dados' };
-    const cac_tot = res.indicadores_cac_total || d.cac_total || { despesas_totais_cac: (cac.despesas_comerciais_g06 + cac_op.despesas_escritorio_total), total_contratos: cac.total_contratos, cac_unitario: 0, cac_sobre_receita_pct: 0, status: 'Sem dados' };
-    
-    // Contagem real e automatica a partir dos contratos cadastrados com a respectiva origem e valores informativos
-    const isMkt = c => {
-      if (c.origin === 'marketing' || c.origin === 'mkt') return true;
-      if (c.origin === 'atendimento' || c.origin === 'desk') return false;
-      const l = (c.label || '').toLowerCase();
-      return l.includes('alpha') || l.includes('tech') || l.includes('mega') || l.includes('mkt') || l.includes('marketing');
-    };
-    const activeContracts = (contracts && contracts.length) ? contracts.filter(c => {
-      if (!month) return true;
-      const sDate = c.signed_date || (c.created_at ? c.created_at.slice(0, 10) : '');
-      return sDate ? sDate.slice(0, 7) === month : true;
-    }) : [];
-
-    const mktContracts = activeContracts.filter(isMkt);
-    const deskContracts = activeContracts.filter(c => !isMkt(c));
-
-    const mktFromContracts = mktContracts.length;
-    const deskFromContracts = deskContracts.length;
-    const initialMkt = mktFromContracts > 0 ? mktFromContracts : (cac.contratos_marketing || 0);
-    const initialDesk = deskFromContracts > 0 ? deskFromContracts : (cac.contratos_atendimento || 0);
-    const numContratosBase = (initialMkt + initialDesk) > 0 ? (initialMkt + initialDesk) : (cac.total_contratos || 0);
-
-    const mktValTotal = mktContracts.reduce((sum, c) => sum + (c.contract_value || 0), 0);
-    const deskValTotal = deskContracts.reduce((sum, c) => sum + (c.contract_value || 0), 0);
-    const totalContractsVal = mktValTotal + deskValTotal;
-
-    const mktTicketMedio = initialMkt > 0 ? (mktValTotal / initialMkt) : 0;
-    const deskTicketMedio = initialDesk > 0 ? (deskValTotal / initialDesk) : 0;
-    const totalTicketMedio = (initialMkt + initialDesk) > 0 ? (totalContractsVal / (initialMkt + initialDesk)) : 0;
-
-    const compKey = res.competencia || 'todas';
-    const fmt = v => money(v || 0);
-    const dreBtn = (target, title) => `
-      <button type="button" class="btn-action edit dre-item-btn" data-dre-target="${target}" data-dre-title="${esc(title)}" title="Ver lista de lançamentos que compõem este resultado" aria-label="Ver lançamentos de ${esc(title)}" style="padding:2px 7px;font-size:11px;font-weight:600;margin-left:8px;vertical-align:middle;display:inline-flex;align-items:center;gap:4px;">
-        <span>📋</span> Lista
-      </button>
-    `;
-
-    container.innerHTML = `
-      <!-- Cabeçalho Oficial para Impressão e Relatório -->
-      <div class="print-header">
-        <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #010E38;padding-bottom:8px;margin-bottom:12px;">
-          <div>
-            <div style="font-size:15pt;font-weight:900;color:#010E38;letter-spacing:-0.02em;">DEMONSTRAÇÃO DO RESULTADO DO EXERCÍCIO (DRE)</div>
-            <div style="font-size:9.5pt;color:#465575;margin-top:2px;">Regime de Competência &bull; Estrutura CPC 00 (R2) &bull; Provimento CFOAB nº 205/2021</div>
-          </div>
-          <div style="text-align:right;">
-            <div style="font-size:11pt;font-weight:800;color:#010E38;">${esc(user?.office || 'Escritório de Advocacia')}</div>
-            <div style="font-size:9pt;color:#577082;">Competência: <strong>${esc(res.competencia)}</strong></div>
-            <div style="font-size:8pt;color:#708591;">Emissão: ${new Date().toLocaleDateString('pt-BR')} às ${new Date().toLocaleTimeString('pt-BR', {hour:'2-digit', minute:'2-digit'})}</div>
-          </div>
-        </div>
-      </div>
-
-      <div class="tablewrap">
-        <table class="dre-cascade-table">
-          <thead>
-            <tr class="dre-header-row">
-              <th>Demonstração do Resultado do Exercício (CPC 00 / Jurídico)</th>
-              <th class="num">Competência ${esc(res.competencia)}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr class="dre-subtotal-row">
-              <td><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;"><span><strong>(1) RECEITA BRUTA DE SERVIÇOS JURÍDICOS (G01)</strong></span>${dreBtn('G01', '(1) Receita Bruta de Serviços Jurídicos (G01)')}</div></td>
-              <td class="num"><strong>${fmt(d.receita_bruta)}</strong></td>
-            </tr>
-            <tr>
-              <td style="padding-left:28px;"><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;"><span>(-) Deduções da Receita Bruta (Tributos Faturamento / Glosas) (G02)</span>${dreBtn('G02', 'Deduções da Receita Bruta (G02)')}</div></td>
-              <td class="num negative" style="color:#c5221f;">-${fmt(d.deducoes_receita)}</td>
-            </tr>
-            <tr class="dre-subtotal-row" style="background:#eef6fc;">
-              <td><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;"><span><strong>(=) RECEITA OPERACIONAL LÍQUIDA</strong></span>${dreBtn('G01,G02', 'Receita Operacional Líquida (G01 e G02)')}</div></td>
-              <td class="num"><strong>${fmt(d.receita_liquida)}</strong></td>
-            </tr>
-            <tr>
-              <td style="padding-left:28px;"><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;"><span>(-) Custos dos Serviços Jurídicos (Correspondentes / Custas / Perícias) (G03)</span>${dreBtn('G03', 'Custos dos Serviços Jurídicos (G03)')}</div></td>
-              <td class="num negative" style="color:#c5221f;">-${fmt(d.custos_servicos)}</td>
-            </tr>
-            <tr class="dre-subtotal-row" style="background:#e8f0fe;">
-              <td><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;"><span><strong>(=) RESULTADO BRUTO</strong></span>${dreBtn('G01,G02,G03', 'Resultado Bruto (G01 a G03)')}</div></td>
-              <td class="num"><strong>${fmt(d.resultado_bruto)}</strong></td>
-            </tr>
-            <tr class="dre-header-row">
-              <td><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;"><span><strong>(-) DESPESAS OPERACIONAIS</strong></span>${dreBtn('G04,G05,G06,G07,G08', 'Despesas Operacionais Globais (G04 a G08)')}</div></td>
-              <td class="num"></td>
-            </tr>
-            <tr>
-              <td style="padding-left:28px;"><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;"><span>· Despesas com Pessoal Administrativo e Apoio (G04)</span>${dreBtn('G04', 'Despesas com Pessoal Administrativo (G04)')}</div></td>
-              <td class="num">-${fmt(d.despesas_operacionais.pessoal)}</td>
-            </tr>
-            <tr>
-              <td style="padding-left:28px;"><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;"><span>· Despesas Administrativas e Ocupação (Aluguel, Energia, Água) (G05)</span>${dreBtn('G05', 'Despesas Administrativas e Ocupação (G05)')}</div></td>
-              <td class="num">-${fmt(d.despesas_operacionais.administrativas)}</td>
-            </tr>
-            <tr>
-              <td style="padding-left:28px;"><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;"><span>· Despesas Comerciais e Marketing Jurídico (Conforme Provimento OAB) (G06)</span>${dreBtn('G06', 'Despesas Comerciais e Marketing Jurídico (G06)')}</div></td>
-              <td class="num">-${fmt(d.despesas_operacionais.comerciais_oab)}</td>
-            </tr>
-            <tr>
-              <td style="padding-left:28px;"><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;"><span>· Despesas Tecnológicas, Softwares Jurídicos e Segurança (G07)</span>${dreBtn('G07', 'Despesas Tecnológicas e Segurança (G07)')}</div></td>
-              <td class="num">-${fmt(d.despesas_operacionais.tecnologicas)}</td>
-            </tr>
-            <tr>
-              <td style="padding-left:28px;"><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;"><span>· Outras Receitas / Despesas Operacionais (G08)</span>${dreBtn('G08', 'Outras Receitas e Despesas Operacionais (G08)')}</div></td>
-              <td class="num">-${fmt(d.despesas_operacionais.outras)}</td>
-            </tr>
-            <tr class="dre-subtotal-row" style="background:#f1f5f9;">
-              <td><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;"><span><strong>(=) RESULTADO OPERACIONAL ANTES DOS EFEITOS FINANCEIROS (EBIT)</strong></span>${dreBtn('G01,G02,G03,G04,G05,G06,G07,G08', 'Resultado Operacional EBIT')}</div></td>
-              <td class="num"><strong>${fmt(d.resultado_operacional_ebit)}</strong></td>
-            </tr>
-            <tr>
-              <td style="padding-left:28px;"><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;"><span>(+/-) Resultado Financeiro Líquido (Rendimentos - Tarifas/Juros) (G09)</span>${dreBtn('G09', 'Resultado Financeiro Líquido (G09)')}</div></td>
-              <td class="num">-${fmt(d.resultado_financeiro)}</td>
-            </tr>
-            <tr class="dre-subtotal-row">
-              <td><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;"><span><strong>(=) RESULTADO ANTES DOS TRIBUTOS SOBRE O LUCRO (LAIR)</strong></span>${dreBtn('G01,G02,G03,G04,G05,G06,G07,G08,G09', 'Resultado Antes dos Tributos (LAIR)')}</div></td>
-              <td class="num"><strong>${fmt(d.resultado_antes_tributos_lair)}</strong></td>
-            </tr>
-            <tr>
-              <td style="padding-left:28px;"><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;"><span>(-) Provisão para IRPJ e CSLL sobre o Lucro (G10)</span>${dreBtn('G10', 'Provisão para IRPJ e CSLL (G10)')}</div></td>
-              <td class="num">-${fmt(d.tributos_sobre_lucro)}</td>
-            </tr>
-            <tr class="dre-total-row">
-              <td><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;"><span><strong>(=) RESULTADO LÍQUIDO DO EXERCÍCIO (LUCRO/PREJUÍZO LÍQUIDO)</strong></span>${dreBtn('G01,G02,G03,G04,G05,G06,G07,G08,G09,G10', 'Resultado Líquido do Exercício')}</div></td>
-              <td class="num"><strong style="font-size:16px;color:${d.resultado_liquido_exercicio >= 0 ? '#137333' : '#c5221f'};">${fmt(d.resultado_liquido_exercicio)}</strong></td>
-            </tr>
-            <tr>
-              <td><em>Margem Líquida da Operação</em></td>
-              <td class="num"><strong>${d.margem_liquida_pct}%</strong></td>
-            </tr>
-            <!-- CAC 1: CAC Marketing (G06) no Rodapé da DRE -->
-            <tr id="dre-row-cac-mkt" class="dre-subtotal-row" style="background:#f8fafc;border-top:2px solid #cbd5e1;">
-              <td>
-                <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;padding:2px 0;">
-                  <div>
-                    <strong style="color:#010E38;font-size:13px;">1. CAC Comercial (Marketing e Captação • G06)</strong>
-                    <div id="dre-row-cac-mkt-sub" style="font-size:11px;color:#64748b;margin-top:2px;">Marketing (G06: ${fmt(cac.despesas_comerciais_g06)}) / <span class="cac-val-mkt-cnt">${initialMkt}</span> contratos via marketing · Vol. fechado (info): <strong id="dre-row-cac-mkt-vol" style="color:#059669;">${fmt(mktValTotal)}</strong></div>
-                  </div>
-                  ${dreBtn('G06', 'CAC Comercial (Marketing • G06)')}
-                </div>
-              </td>
-              <td class="num">
-                <strong id="dre-row-cac-mkt-val" style="font-size:15px;color:#010E38;"><span style="white-space:nowrap;">${fmt(initialMkt > 0 ? cac.despesas_comerciais_g06 / initialMkt : 0)}</span> <small style="font-size:11px;color:#64748b;font-weight:600;white-space:nowrap;">/ contrato</small></strong>
-                <div id="dre-row-cac-mkt-pct" style="font-size:11px;color:#475569;font-weight:600;">
-                  ${d.receita_bruta > 0 ? ((cac.despesas_comerciais_g06 / d.receita_bruta) * 100).toFixed(2) : '0.00'}% da receita bruta
-                </div>
-              </td>
-            </tr>
-
-            <!-- CAC 2: CAC Atendimento do Escritório (Despesas do Escritório G04 a G08) -->
-            <tr id="dre-row-cac-desk" class="dre-subtotal-row" style="background:#f1f5f9;border-top:1px solid #e2e8f0;">
-              <td>
-                <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;padding:2px 0;">
-                  <div>
-                    <strong style="color:#010E38;font-size:13px;">2. CAC Atendimento do Escritório (Despesas Operacionais e Overhead)</strong>
-                    <div id="dre-row-cac-desk-sub" style="font-size:11px;color:#64748b;margin-top:2px;">Despesas operacionais (Total: ${fmt(cac_op.despesas_escritorio_total)}) / <span class="cac-val-desk-cnt">${initialDesk}</span> contratos via atendimento · Vol. fechado (info): <strong id="dre-row-cac-desk-vol" style="color:#925d00;">${fmt(deskValTotal)}</strong></div>
-                  </div>
-                  ${dreBtn('G04,G05,G06,G07,G08', 'Despesas Operacionais do Atendimento')}
-                </div>
-              </td>
-              <td class="num">
-                <strong id="dre-row-cac-desk-val" style="font-size:15px;color:#010E38;"><span style="white-space:nowrap;">${fmt(initialDesk > 0 ? cac_op.despesas_escritorio_total / initialDesk : 0)}</span> <small style="font-size:11px;color:#64748b;font-weight:600;white-space:nowrap;">/ contrato</small></strong>
-                <div id="dre-row-cac-desk-pct" style="font-size:11px;color:#475569;font-weight:600;">
-                  ${d.receita_bruta > 0 ? ((cac_op.despesas_escritorio_total / d.receita_bruta) * 100).toFixed(2) : '0.00'}% da receita bruta (Overhead)
-                </div>
-              </td>
-            </tr>
-
-            <!-- CAC 3: CAC Total Consolidado do Escritório (Contexto Geral DRE) -->
-            <tr id="dre-row-cac-tot" class="dre-subtotal-row" style="background:#e8eef6;border-top:2px solid #010E38;">
-              <td>
-                <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;padding:2px 0;">
-                  <div>
-                    <strong style="color:#010E38;font-size:13px;">3. CAC Total Consolidado (Marketing + Atendimento • DRE Geral)</strong>
-                    <div id="dre-row-cac-tot-sub" style="font-size:11px;color:#475569;margin-top:2px;">Custo global (${fmt(cac.despesas_comerciais_g06 + cac_op.despesas_escritorio_total)}) / <span class="cac-val-tot-cnt">${initialMkt + initialDesk}</span> contratos totais · Vol. fechado total (info): <strong id="dre-row-cac-tot-vol" style="color:#137333;">${fmt(totalContractsVal)}</strong></div>
-                  </div>
-                  ${dreBtn('G04,G05,G06,G07,G08', 'CAC Total Consolidado')}
-                </div>
-              </td>
-              <td class="num">
-                <strong id="dre-row-cac-tot-val" style="font-size:15px;color:#010E38;"><span style="white-space:nowrap;">${fmt((initialMkt + initialDesk) > 0 ? (cac.despesas_comerciais_g06 + cac_op.despesas_escritorio_total) / (initialMkt + initialDesk) : 0)}</span> <small style="font-size:11px;color:#64748b;font-weight:600;white-space:nowrap;">/ contrato</small></strong>
-                <div id="dre-row-cac-tot-pct" style="font-size:11px;color:#010E38;font-weight:700;">
-                  ${d.receita_bruta > 0 ? (((cac.despesas_comerciais_g06 + cac_op.despesas_escritorio_total) / d.receita_bruta) * 100).toFixed(2) : '0.00'}% da receita bruta
-                </div>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
-      <!-- Painel Integrado de CAC com Abas e Edição de Contratos -->
-      <article class="panel" style="margin-top:16px;background:#ffffff;border:1px solid #dce4ee;border-radius:12px;padding:20px;">
-        <div style="margin-bottom:20px;border-bottom:1px solid #e2e8f0;padding-bottom:14px;">
-          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-            <h3 style="margin:0;color:#010E38;font-size:17px;font-weight:800;">Indicadores de CAC & Sustentação de Contratos</h3>
-            <span style="background:#010E38;color:#fff;font-size:11px;padding:3px 9px;border-radius:6px;font-weight:700;">DRE & Inteligência Comercial</span>
-            <span style="background:#fef3c7;color:#b45309;font-size:11px;padding:3px 9px;border-radius:6px;font-weight:700;">Modo Informativo</span>
-          </div>
-          <p class="sub" style="margin:5px 0 0;font-size:12px;color:#64748b;">
-            Diferenciação contábil e estratégica dos contratos gerados por <strong>Marketing</strong> e pelo <strong>Atendimento do Escritório</strong>, integrando os valores fechados de honorários em modo informativo para análise de ticket médio e retorno.
-          </p>
-        </div>
-
-        <!-- Conteúdo das Abas / Blocos -->
-        <div id="cac-tabs-content">
-          <!-- Bloco 1: CAC Comercial (Marketing e Captação • Grupo G06) -->
-          <div id="cac-card-mkt" class="cac-pane cac-accordion-pane open" style="margin-bottom:14px;background:#f8fafc;border:1px solid #dce4ee;border-left:4px solid #010E38;border-radius:10px;">
-            <div class="cac-accordion-header" role="button" tabindex="0" aria-expanded="true" aria-controls="cac-body-mkt">
-              <div style="flex:1;min-width:0;">
-                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                  <strong style="color:#010E38;font-size:14px;font-weight:700;">1. CAC Comercial (Marketing, Anúncios e Captação • Grupo G06)</strong>
-                  <span style="font-size:10.5px;background:#e8eef6;color:#010E38;padding:2px 8px;border-radius:4px;font-weight:600;">Provimento CFOAB nº 205/2021</span>
-                </div>
-                <div style="font-size:11px;color:#64748b;margin-top:2px;">Origem: Tráfego pago, campanhas digitais, conteúdo educativo OAB e prospecção institucional.</div>
-              </div>
-              <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
-                <span class="cac-mobile-pill" style="background:#010E38;color:#fff;">${initialMkt} contr.</span>
-                <span class="cac-accordion-chevron" aria-hidden="true">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
-                </span>
-              </div>
-            </div>
-
-            <div id="cac-body-mkt" class="cac-accordion-body">
-              <div class="cards">
-                <article class="card">
-                  <div class="label">Investimento Comercial (G06)</div>
-                  <strong style="font-size:15.5px;color:#010E38;">${fmt(cac.despesas_comerciais_g06)}</strong>
-                  <div class="meta">Verba de marketing apurada</div>
-                </article>
-
-                <article class="card" style="border:2px solid #010E38;box-shadow:0 2px 8px rgba(1,14,56,0.08);">
-                  <div style="display:flex;justify-content:space-between;align-items:center;">
-                    <span class="label" style="color:#010E38;font-weight:700;">Contratos via Marketing</span>
-                    <span style="font-size:9.5px;background:#e8eef6;color:#010E38;padding:1px 5px;border-radius:4px;font-weight:700;">Automático</span>
-                  </div>
-                  <div style="display:flex;align-items:baseline;gap:5px;margin:2px 0;">
-                    <strong style="font-size:18px;color:#010E38;font-weight:800;" class="cac-val-mkt-cnt">${initialMkt}</strong>
-                    <span style="font-size:11px;color:#64748b;font-weight:600;">contratos apurados</span>
-                  </div>
-                  <div class="meta" style="color:#475569;">Origem: Marketing</div>
-                </article>
-
-                <article class="card">
-                  <div style="display:flex;justify-content:space-between;align-items:center;">
-                    <span class="label" style="color:#059669;font-weight:700;">Volume Fechado (Mkt)</span>
-                    <span style="font-size:9.5px;background:#dcfce7;color:#15803d;padding:1px 5px;border-radius:4px;font-weight:700;">Informativo</span>
-                  </div>
-                  <strong id="cac-mkt-card-vol" style="font-size:15.5px;color:#059669;display:block;margin:2px 0;">${fmt(mktValTotal)}</strong>
-                  <div class="meta">Ticket Médio: <strong id="cac-mkt-card-tkt" style="color:#059669;">${fmt(mktTicketMedio)}</strong></div>
-                </article>
-
-                <article class="card">
-                  <div class="label">CAC Marketing Unitário</div>
-                  <strong id="cac-mkt-card-unit" class="cac-unit-badge"><span class="cac-val-main">${fmt(initialMkt > 0 ? cac.despesas_comerciais_g06 / initialMkt : 0)}</span><span class="cac-val-suffix">/ contrato</span></strong>
-                  <div class="meta">Custo por contrato captado</div>
-                </article>
-
-                <article class="card">
-                  <div style="display:flex;justify-content:space-between;align-items:center;">
-                    <span class="label">CAC / Vol. Fechado</span>
-                    <span style="font-size:9.5px;background:#fef3c7;color:#b45309;padding:1px 5px;border-radius:4px;font-weight:700;">Informativo</span>
-                  </div>
-                  <strong id="cac-mkt-card-ratio" style="font-size:15.5px;color:#010E38;display:block;margin:2px 0;">${mktValTotal > 0 ? ((cac.despesas_comerciais_g06 / mktValTotal) * 100).toFixed(1) + '%' : '0.0%'}</strong>
-                  <div class="meta">Investimento s/ carteira</div>
-                </article>
-
-                <article class="card">
-                  <div class="label">% da Receita Bruta DRE</div>
-                  <strong id="cac-mkt-card-pct" style="font-size:15.5px;color:#010E38;display:block;margin:2px 0;">${d.receita_bruta > 0 ? ((cac.despesas_comerciais_g06 / d.receita_bruta) * 100).toFixed(2) : '0.00'}%</strong>
-                  <div class="meta">Referência: 3% a 10%</div>
-                </article>
-              </div>
-
-              <div id="cac-mkt-status-box" class="card" style="font-size:12px;color:#334155;padding:8px 12px;border:1px solid #e2e8f0;border-radius:6px;">
-                <strong>Diagnóstico de Captação:</strong> <span id="cac-mkt-status-text">${esc(cac.status)}</span>
-              </div>
-            </div>
-          </div>
-
-          <!-- Bloco 2: CAC do Atendimento do Escritório (Despesas Operacionais e de Atendimento • G04 a G08) -->
-          <div id="cac-card-desk" class="cac-pane cac-accordion-pane collapsed" style="margin-bottom:14px;background:#f8fafc;border:1px solid #dce4ee;border-left:4px solid #EBB52C;border-radius:10px;">
-            <div class="cac-accordion-header" role="button" tabindex="0" aria-expanded="false" aria-controls="cac-body-desk">
-              <div style="flex:1;min-width:0;">
-                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                  <strong style="color:#010E38;font-size:14px;font-weight:700;">2. CAC Atendimento do Escritório (Despesas Operacionais • G04 a G08)</strong>
-                  <span style="font-size:10.5px;background:#fff8e6;color:#925d00;padding:2px 8px;border-radius:4px;font-weight:600;">Overhead & Retenção</span>
-                </div>
-                <div style="font-size:11px;color:#64748b;margin-top:2px;">Origem: Indicações, balcão, clientes da carteira, relacionamento e networking dos sócios.</div>
-              </div>
-              <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
-                <span class="cac-mobile-pill" style="background:#925d00;color:#fff;">${initialDesk} contr.</span>
-                <span class="cac-accordion-chevron" aria-hidden="true">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
-                </span>
-              </div>
-            </div>
-
-            <div id="cac-body-desk" class="cac-accordion-body">
-              <div class="cards">
-                <article class="card">
-                  <div class="label">Despesas do Escritório</div>
-                  <strong style="font-size:15.5px;color:#010E38;">${fmt(cac_op.despesas_escritorio_total)}</strong>
-                  <div class="meta">G04 a G08 (pessoal, sede, TI)</div>
-                </article>
-
-                <article class="card" style="border:2px solid #EBB52C;box-shadow:0 2px 8px rgba(235,181,44,0.15);">
-                  <div style="display:flex;justify-content:space-between;align-items:center;">
-                    <span class="label" style="color:#010E38;font-weight:700;">Contratos Atendimento</span>
-                    <span style="font-size:9.5px;background:#fff8e6;color:#925d00;padding:1px 5px;border-radius:4px;font-weight:700;">Automático</span>
-                  </div>
-                  <div style="display:flex;align-items:baseline;gap:5px;margin:2px 0;">
-                    <strong style="font-size:18px;color:#010E38;font-weight:800;" class="cac-val-desk-cnt">${initialDesk}</strong>
-                    <span style="font-size:11px;color:#64748b;font-weight:600;">contratos apurados</span>
-                  </div>
-                  <div class="meta" style="color:#475569;">Origem: Atendimento</div>
-                </article>
-
-                <article class="card">
-                  <div style="display:flex;justify-content:space-between;align-items:center;">
-                    <span class="label" style="color:#925d00;font-weight:700;">Volume Fechado (Atend.)</span>
-                    <span style="font-size:9.5px;background:#fef3c7;color:#b45309;padding:1px 5px;border-radius:4px;font-weight:700;">Informativo</span>
-                  </div>
-                  <strong id="cac-desk-card-vol" style="font-size:15.5px;color:#925d00;display:block;margin:2px 0;">${fmt(deskValTotal)}</strong>
-                  <div class="meta">Ticket Médio: <strong id="cac-desk-card-tkt" style="color:#925d00;">${fmt(deskTicketMedio)}</strong></div>
-                </article>
-
-                <article class="card">
-                  <div class="label">CAC Atendimento Unitário</div>
-                  <strong id="cac-desk-card-unit" class="cac-unit-badge"><span class="cac-val-main">${fmt(initialDesk > 0 ? cac_op.despesas_escritorio_total / initialDesk : 0)}</span><span class="cac-val-suffix">/ contrato</span></strong>
-                  <div class="meta">Custo estrutural por contrato</div>
-                </article>
-
-                <article class="card">
-                  <div style="display:flex;justify-content:space-between;align-items:center;">
-                    <span class="label">CAC / Vol. Fechado</span>
-                    <span style="font-size:9.5px;background:#fef3c7;color:#b45309;padding:1px 5px;border-radius:4px;font-weight:700;">Informativo</span>
-                  </div>
-                  <strong id="cac-desk-card-ratio" style="font-size:15.5px;color:#010E38;display:block;margin:2px 0;">${deskValTotal > 0 ? ((cac_op.despesas_escritorio_total / deskValTotal) * 100).toFixed(1) + '%' : '0.0%'}</strong>
-                  <div class="meta">Custo operacional s/ contratos</div>
-                </article>
-
-                <article class="card">
-                  <div class="label">% Receita Bruta (Overhead)</div>
-                  <strong id="cac-desk-card-pct" style="font-size:15.5px;color:#010E38;display:block;margin:2px 0;">${d.receita_bruta > 0 ? ((cac_op.despesas_escritorio_total / d.receita_bruta) * 100).toFixed(2) : '0.00'}%</strong>
-                  <div class="meta">Referência: 30% a 50%</div>
-                </article>
-              </div>
-
-              <div id="cac-desk-status-box" class="card" style="font-size:12px;color:#334155;padding:8px 12px;border:1px solid #e2e8f0;border-radius:6px;">
-                <strong>Diagnóstico Operacional:</strong> <span id="cac-desk-status-text">${esc(cac_op.status)}</span>
-              </div>
-            </div>
-          </div>
-
-          <!-- Bloco 3: CAC Total Consolidado do Escritório (Contexto Geral DRE) -->
-          <div id="cac-card-tot" class="cac-pane cac-accordion-pane collapsed" style="padding:0;background:#f0f4f9;border:1px solid #cbd5e1;border-left:4px solid #137333;border-radius:10px;">
-            <div class="cac-accordion-header" role="button" tabindex="0" aria-expanded="false" aria-controls="cac-body-tot">
-              <div style="flex:1;min-width:0;">
-                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                  <strong style="color:#010E38;font-size:14px;font-weight:800;">3. CAC Total Consolidado do Escritório (Contexto Geral DRE)</strong>
-                  <span style="font-size:10.5px;background:#e6f4ea;color:#137333;padding:2px 8px;border-radius:4px;font-weight:700;">Visão Unificada DRE</span>
-                </div>
-                <div style="font-size:11px;color:#475569;margin-top:2px;">
-                  Consolidação macroeconômica da banca que une a captação comercial e o suporte operacional sobre a totalidade de contratos.
-                </div>
-              </div>
-              <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
-                <span class="cac-mobile-pill" style="background:#137333;color:#fff;">${initialMkt + initialDesk} total</span>
-                <span class="cac-accordion-chevron" aria-hidden="true">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
-                </span>
-              </div>
-            </div>
-
-            <div id="cac-body-tot" class="cac-accordion-body">
-              <div class="cards">
-                <article class="card">
-                  <div class="label">Investimento Global (G04 a G08)</div>
-                  <strong id="cac-tot-card-exp" style="font-size:15.5px;color:#010E38;">${fmt(cac.despesas_comerciais_g06 + cac_op.despesas_escritorio_total)}</strong>
-                  <div class="meta">Marketing + Despesas Escritório</div>
-                </article>
-
-                <article class="card">
-                  <div class="label">Total de Contratos</div>
-                  <div style="display:flex;align-items:baseline;gap:5px;margin:2px 0;">
-                    <strong id="cac-tot-card-cnt" style="font-size:17px;color:#010E38;font-weight:800;">${initialMkt + initialDesk}</strong>
-                    <span style="font-size:11px;color:#64748b;font-weight:600;">contratos totais</span>
-                  </div>
-                  <div class="meta"><span class="cac-val-mkt-cnt">${initialMkt}</span> mkt + <span class="cac-val-desk-cnt">${initialDesk}</span> atend.</div>
-                </article>
-
-                <article class="card">
-                  <div style="display:flex;justify-content:space-between;align-items:center;">
-                    <span class="label" style="color:#137333;font-weight:700;">Volume Total Fechado</span>
-                    <span style="font-size:9.5px;background:#e6f4ea;color:#137333;padding:1px 5px;border-radius:4px;font-weight:700;">Informativo</span>
-                  </div>
-                  <strong id="cac-tot-card-vol" style="font-size:15.5px;color:#137333;display:block;margin:2px 0;">${fmt(totalContractsVal)}</strong>
-                  <div class="meta">Ticket Médio Geral: <strong id="cac-tot-card-tkt" style="color:#137333;">${fmt(totalTicketMedio)}</strong></div>
-                </article>
-
-                <article class="card" style="border:2px solid #137333;box-shadow:0 2px 8px rgba(19,115,51,0.12);">
-                  <div class="label" style="color:#137333;font-weight:700;">CAC Total Consolidado</div>
-                  <strong id="cac-tot-card-unit" class="cac-unit-badge"><span class="cac-val-main">${fmt((initialMkt + initialDesk) > 0 ? (cac.despesas_comerciais_g06 + cac_op.despesas_escritorio_total) / (initialMkt + initialDesk) : 0)}</span><span class="cac-val-suffix">/ contrato</span></strong>
-                  <div class="meta" style="color:#137333;font-weight:600;">Custo médio total por contrato</div>
-                </article>
-
-                <article class="card">
-                  <div style="display:flex;justify-content:space-between;align-items:center;">
-                    <span class="label">CAC Global / Vol. Fechado</span>
-                    <span style="font-size:9.5px;background:#fef3c7;color:#b45309;padding:1px 5px;border-radius:4px;font-weight:700;">Informativo</span>
-                  </div>
-                  <strong id="cac-tot-card-ratio" style="font-size:15.5px;color:#010E38;display:block;margin:2px 0;">${totalContractsVal > 0 ? (((cac.despesas_comerciais_g06 + cac_op.despesas_escritorio_total) / totalContractsVal) * 100).toFixed(1) + '%' : '0.0%'}</strong>
-                  <div class="meta">Custo total s/ carteira</div>
-                </article>
-
-                <article class="card">
-                  <div class="label">% Total s/ Receita Bruta</div>
-                  <strong id="cac-tot-card-pct" style="font-size:15.5px;color:#010E38;display:block;margin:2px 0;">${d.receita_bruta > 0 ? (((cac.despesas_comerciais_g06 + cac_op.despesas_escritorio_total) / d.receita_bruta) * 100).toFixed(2) : '0.00'}%</strong>
-                  <div class="meta">Captação + Suporte</div>
-                </article>
-              </div>
-
-              <!-- Tabela Comparativa de Canais e Eficiência -->
-              <div class="card" style="border:1px solid #cbd5e1;border-radius:8px;padding:12px;margin-bottom:12px;">
-                <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
-                  <strong style="font-size:13px;color:var(--brand-navy,#010E38);">Quadro Comparativo por Canal de Originação (Contexto DRE & Fechamentos):</strong>
-                  <span class="pill" style="font-size:10px;font-weight:700;background:#fef3c7;color:#b45309;">Modo Informativo Ativo</span>
-                </div>
-                <div class="tablewrap">
-                  <table style="font-size:12px;margin:0;">
-                    <thead>
-                      <tr style="background:#f8fafc;">
-                        <th>Canal / Origem</th>
-                        <th class="num">Investimento Alocado</th>
-                        <th class="num">Contratos Atribuídos</th>
-                        <th class="num">Vol. Fechado (Info)</th>
-                        <th class="num">Ticket Médio</th>
-                        <th class="num">CAC Unitário do Canal</th>
-                        <th class="num">% s/ Receita Bruta</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <tr>
-                        <td><strong>1. Canal Marketing (G06)</strong> <small style="display:block;color:#64748b;">Anúncios, SEO, mídias permitidas OAB</small></td>
-                        <td class="num">${fmt(cac.despesas_comerciais_g06)}</td>
-                        <td class="num"><strong class="cac-val-mkt-cnt">${initialMkt}</strong></td>
-                        <td class="num"><strong id="cac-comp-mkt-vol" style="color:#059669;">${fmt(mktValTotal)}</strong></td>
-                        <td class="num" id="cac-comp-mkt-tkt">${fmt(mktTicketMedio)}</td>
-                        <td class="num"><strong id="cac-comp-mkt-unit">${fmt(initialMkt > 0 ? cac.despesas_comerciais_g06 / initialMkt : 0)}</strong></td>
-                        <td class="num" id="cac-comp-mkt-pct">${d.receita_bruta > 0 ? ((cac.despesas_comerciais_g06 / d.receita_bruta) * 100).toFixed(2) : '0.00'}%</td>
-                      </tr>
-                      <tr>
-                        <td><strong>2. Atendimento do Escritório</strong> <small style="display:block;color:#64748b;">Indicações, balcão e base interna</small></td>
-                        <td class="num">${fmt(cac_op.despesas_escritorio_total)}</td>
-                        <td class="num"><strong class="cac-val-desk-cnt">${initialDesk}</strong></td>
-                        <td class="num"><strong id="cac-comp-desk-vol" style="color:#925d00;">${fmt(deskValTotal)}</strong></td>
-                        <td class="num" id="cac-comp-desk-tkt">${fmt(deskTicketMedio)}</td>
-                        <td class="num"><strong id="cac-comp-desk-unit">${fmt(initialDesk > 0 ? cac_op.despesas_escritorio_total / initialDesk : 0)}</strong></td>
-                        <td class="num" id="cac-comp-desk-pct">${d.receita_bruta > 0 ? ((cac_op.despesas_escritorio_total / d.receita_bruta) * 100).toFixed(2) : '0.00'}%</td>
-                      </tr>
-                      <tr style="background:#eef6fc;font-weight:700;">
-                        <td><strong>(=) CAC Médio Geral da Banca</strong> <small style="display:block;color:#010E38;">Consolidação geral da DRE</small></td>
-                        <td class="num">${fmt(cac.despesas_comerciais_g06 + cac_op.despesas_escritorio_total)}</td>
-                        <td class="num"><strong class="cac-val-tot-cnt">${initialMkt + initialDesk}</strong></td>
-                        <td class="num"><strong id="cac-comp-tot-vol" style="color:#137333;">${fmt(totalContractsVal)}</strong></td>
-                        <td class="num" id="cac-comp-tot-tkt">${fmt(totalTicketMedio)}</td>
-                        <td class="num"><strong id="cac-comp-tot-unit" style="color:#010E38;">${fmt((initialMkt + initialDesk) > 0 ? (cac.despesas_comerciais_g06 + cac_op.despesas_escritorio_total) / (initialMkt + initialDesk) : 0)}</strong></td>
-                        <td class="num" id="cac-comp-tot-pct" style="color:#010E38;">${d.receita_bruta > 0 ? (((cac.despesas_comerciais_g06 + cac_op.despesas_escritorio_total) / d.receita_bruta) * 100).toFixed(2) : '0.00'}%</td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
-                <div style="font-size:11px;color:#64748b;margin-top:8px;">* <strong>Modo Informativo:</strong> Os volumes fechados e tickets médios refletem os valores declarados no cadastro de contratos para acompanhamento gerencial e inteligência de CAC, sem alterar a receita apurada da DRE.</div>
-              </div>
-
-              <div id="cac-tot-status-box" class="card" style="font-size:12px;color:#1e3a5f;padding:8px 12px;border:1px solid #cbd5e1;border-radius:6px;">
-                <strong>Parecer Estratégico Consolidado:</strong> <span id="cac-tot-status-text">
-                  ${((initialMkt + initialDesk) > 0) ? (
-                    (d.receita_bruta > 0 && (((cac.despesas_comerciais_g06 + cac_op.despesas_escritorio_total) / d.receita_bruta) * 100) <= 40.0) 
-                    ? 'Equilíbrio financeiro e alta sustentabilidade: o custo conjunto de captação e atendimento consome menos de 40% da receita bruta.' 
-                    : 'Custo global conjunto consome mais de 40% da receita; acompanhe a taxa de conversão dos novos contratos.'
-                  ) : 'Sem contratos no período para composição do CAC médio consolidado.'}
-                </span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </article>
-
-      ${(p && (Math.abs(p.total || 0) > 0 || (p.detalhes && p.detalhes.length > 0))) ? `
-      <!-- Operações Segregadas Não-DRE (G99) -->
-      <div class="panel" style="margin-top:16px;border-left:4px solid #EBB52C;background:#fffdfa;">
-        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
-          <h3 style="margin:0;color:#010E38;">Operações Patrimoniais e Transitórias (Grupo G99 - Fora da DRE)</h3>
-          <span style="font-size:14px;font-weight:bold;">Total: ${fmt(p.total)}</span>
-        </div>
-        <p class="sub" style="margin:6px 0 10px 0;">${esc(p.aviso)}</p>
-        <div class="tablewrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Código</th>
-                <th>Operação Não-DRE</th>
-                <th class="num">Valor Movimentado</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${(p.detalhes || []).map(x => `
-                <tr>
-                  <td><strong>${esc(x.nature_code)}</strong></td>
-                  <td>${esc(x.nature_name)}</td>
-                  <td class="num"><strong>${fmt(x.total_reais)}</strong></td>
-                </tr>
-              `).join('')}
-            </tbody>
-          </table>
-        </div>
-      </div>
-      ` : ''}
-      <!-- Bloco de Assinaturas Formais para Relatório A4 -->
-      <div class="print-signatures">
-        <div class="signature-box">
-          <div style="font-weight:bold;color:#010E38;margin-bottom:3px;">Sócio Administrador / Diretor Financeiro</div>
-          <div style="color:#465575;font-size:8pt;">OAB / Responsabilidade Técnica</div>
-        </div>
-        <div class="signature-box">
-          <div style="font-weight:bold;color:#010E38;margin-bottom:3px;">Controladoria e Gestão Contábil</div>
-          <div style="color:#465575;font-size:8pt;">CRC / Apuração de Resultados</div>
-        </div>
-      </div>
-    `;
-
-    // Função de Recálculo Dinâmico de CAC
-    function runCACRecalc() {
-      const mktCount = initialMkt;
-      const deskCount = initialDesk;
-      const totCount = mktCount + deskCount;
-
-      const mktExp = cac.despesas_comerciais_g06 || 0;
-      const deskExp = cac_op.despesas_escritorio_total || 0;
-      const totExp = mktExp + deskExp;
-      const recBruta = d.receita_bruta || 0;
-
-      const mktUnit = mktCount > 0 ? (mktExp / mktCount) : 0;
-      const deskUnit = deskCount > 0 ? (deskExp / deskCount) : 0;
-      const totUnit = totCount > 0 ? (totExp / totCount) : 0;
-
-      const mktPct = recBruta > 0 ? ((mktExp / recBruta) * 100).toFixed(2) : '0.00';
-      const deskPct = recBruta > 0 ? ((deskExp / recBruta) * 100).toFixed(2) : '0.00';
-      const totPct = recBruta > 0 ? ((totExp / recBruta) * 100).toFixed(2) : '0.00';
-
-      // Atualizar contadores nos textos
-      document.querySelectorAll('.cac-val-mkt-cnt').forEach(el => el.textContent = mktCount);
-      document.querySelectorAll('.cac-val-desk-cnt').forEach(el => el.textContent = deskCount);
-      document.querySelectorAll('.cac-val-tot-cnt').forEach(el => el.textContent = totCount);
-
-      // Bloco 1: Marketing
-      const elMktUnit = $('#cac-mkt-card-unit');
-      if (elMktUnit) elMktUnit.innerHTML = `<span class="cac-val-main">${fmt(mktUnit)}</span><span class="cac-val-suffix">/ contrato</span>`;
-      const elMktPct = $('#cac-mkt-card-pct');
-      if (elMktPct) elMktPct.textContent = `${mktPct}%`;
-      const elMktVol = $('#cac-mkt-card-vol');
-      if (elMktVol) elMktVol.textContent = fmt(mktValTotal);
-      const elMktTkt = $('#cac-mkt-card-tkt');
-      if (elMktTkt) elMktTkt.textContent = fmt(mktTicketMedio);
-      const elMktRatio = $('#cac-mkt-card-ratio');
-      if (elMktRatio) elMktRatio.textContent = mktValTotal > 0 ? ((mktExp / mktValTotal) * 100).toFixed(1) + '%' : '0.0%';
-
-      let mktStatus = 'Dentro da faixa recomendada (3% a 10% da receita bruta)';
-      if (mktCount === 0) mktStatus = 'Nenhum contrato atribuído à captação de marketing no período.';
-      else if (parseFloat(mktPct) > 20) mktStatus = 'Investimento comercial superior a 20% da receita bruta; avalie o CAC por campanha.';
-      else if (parseFloat(mktPct) > 10) mktStatus = 'Atenção ao investimento comercial (10% a 20% da receita bruta).';
-      const elMktStatus = $('#cac-mkt-status-text');
-      if (elMktStatus) elMktStatus.textContent = mktStatus;
-
-      // Bloco 2: Atendimento
-      const elDeskUnit = $('#cac-desk-card-unit');
-      if (elDeskUnit) elDeskUnit.innerHTML = `<span class="cac-val-main">${fmt(deskUnit)}</span><span class="cac-val-suffix">/ contrato</span>`;
-      const elDeskPct = $('#cac-desk-card-pct');
-      if (elDeskPct) elDeskPct.textContent = `${deskPct}%`;
-      const elDeskVol = $('#cac-desk-card-vol');
-      if (elDeskVol) elDeskVol.textContent = fmt(deskValTotal);
-      const elDeskTkt = $('#cac-desk-card-tkt');
-      if (elDeskTkt) elDeskTkt.textContent = fmt(deskTicketMedio);
-      const elDeskRatio = $('#cac-desk-card-ratio');
-      if (elDeskRatio) elDeskRatio.textContent = deskValTotal > 0 ? ((deskExp / deskValTotal) * 100).toFixed(1) + '%' : '0.0%';
-
-      let deskStatus = 'Faixa equilibrada de sustentação operacional para escritórios (30% a 50%)';
-      if (deskCount === 0) deskStatus = 'Nenhum contrato atribuído ao atendimento/balcão no período.';
-      else if (parseFloat(deskPct) > 65) deskStatus = 'Sobrecarga operacional crítica (> 65% da receita consumida em estrutura).';
-      else if (parseFloat(deskPct) > 50) deskStatus = 'Atenção ao custo estrutural e despesas administrativas (50% a 65%).';
-      else if (parseFloat(deskPct) <= 30) deskStatus = 'Estrutura operacional altamente enxuta e escalável (<= 30% da receita bruta).';
-      const elDeskStatus = $('#cac-desk-status-text');
-      if (elDeskStatus) elDeskStatus.textContent = deskStatus;
-
-      // Bloco 3: CAC Total
-      const elTotCnt = $('#cac-tot-card-cnt');
-      if (elTotCnt) elTotCnt.textContent = `${totCount} contratos`;
-      const elTotUnit = $('#cac-tot-card-unit');
-      if (elTotUnit) elTotUnit.innerHTML = `<span class="cac-val-main">${fmt(totUnit)}</span><span class="cac-val-suffix">/ contrato</span>`;
-      const elTotPct = $('#cac-tot-card-pct');
-      if (elTotPct) elTotPct.textContent = `${totPct}%`;
-      const elTotVol = $('#cac-tot-card-vol');
-      if (elTotVol) elTotVol.textContent = fmt(totalContractsVal);
-      const elTotTkt = $('#cac-tot-card-tkt');
-      if (elTotTkt) elTotTkt.textContent = fmt(totalTicketMedio);
-      const elTotRatio = $('#cac-tot-card-ratio');
-      if (elTotRatio) elTotRatio.textContent = totalContractsVal > 0 ? ((totExp / totalContractsVal) * 100).toFixed(1) + '%' : '0.0%';
-
-      let totStatus = 'Equilíbrio financeiro e alta sustentabilidade (<= 40% da receita em aquisição e suporte).';
-      if (totCount === 0) totStatus = 'Sem contratos no período para rateio do CAC total consolidado.';
-      else if (parseFloat(totPct) > 60) totStatus = 'Atenção: custos globais de captação e sustentação superam 60% da receita bruta.';
-      else if (parseFloat(totPct) > 40) totStatus = 'Faixa moderada de sustentação global dos contratos (40% a 60% da receita bruta).';
-      const elTotStatus = $('#cac-tot-status-text');
-      if (elTotStatus) elTotStatus.textContent = totStatus;
-
-      // Tabela Comparativa
-      const elCompMktVol = $('#cac-comp-mkt-vol');
-      if (elCompMktVol) elCompMktVol.textContent = fmt(mktValTotal);
-      const elCompMktTkt = $('#cac-comp-mkt-tkt');
-      if (elCompMktTkt) elCompMktTkt.textContent = fmt(mktTicketMedio);
-      const elCompMktUnit = $('#cac-comp-mkt-unit');
-      if (elCompMktUnit) elCompMktUnit.textContent = fmt(mktUnit);
-      const elCompMktPct = $('#cac-comp-mkt-pct');
-      if (elCompMktPct) elCompMktPct.textContent = `${mktPct}%`;
-
-      const elCompDeskVol = $('#cac-comp-desk-vol');
-      if (elCompDeskVol) elCompDeskVol.textContent = fmt(deskValTotal);
-      const elCompDeskTkt = $('#cac-comp-desk-tkt');
-      if (elCompDeskTkt) elCompDeskTkt.textContent = fmt(deskTicketMedio);
-      const elCompDeskUnit = $('#cac-comp-desk-unit');
-      if (elCompDeskUnit) elCompDeskUnit.textContent = fmt(deskUnit);
-      const elCompDeskPct = $('#cac-comp-desk-pct');
-      if (elCompDeskPct) elCompDeskPct.textContent = `${deskPct}%`;
-
-      const elCompTotVol = $('#cac-comp-tot-vol');
-      if (elCompTotVol) elCompTotVol.textContent = fmt(totalContractsVal);
-      const elCompTotTkt = $('#cac-comp-tot-tkt');
-      if (elCompTotTkt) elCompTotTkt.textContent = fmt(totalTicketMedio);
-      const elCompTotUnit = $('#cac-comp-tot-unit');
-      if (elCompTotUnit) elCompTotUnit.textContent = fmt(totUnit);
-      const elCompTotPct = $('#cac-comp-tot-pct');
-      if (elCompTotPct) elCompTotPct.textContent = `${totPct}%`;
-
-      // Atualizar Linhas da DRE (Rodapé)
-      const elDreMktVal = $('#dre-row-cac-mkt-val');
-      if (elDreMktVal) elDreMktVal.innerHTML = `<span style="white-space:nowrap;">${fmt(mktUnit)}</span> <small style="font-size:11px;color:#64748b;font-weight:600;white-space:nowrap;">/ contrato</small>`;
-      const elDreMktPct = $('#dre-row-cac-mkt-pct');
-      if (elDreMktPct) elDreMktPct.textContent = `${mktPct}% da receita bruta`;
-      const elDreMktVol = $('#dre-row-cac-mkt-vol');
-      if (elDreMktVol) elDreMktVol.textContent = fmt(mktValTotal);
-
-      const elDreDeskVal = $('#dre-row-cac-desk-val');
-      if (elDreDeskVal) elDreDeskVal.innerHTML = `<span style="white-space:nowrap;">${fmt(deskUnit)}</span> <small style="font-size:11px;color:#64748b;font-weight:600;white-space:nowrap;">/ contrato</small>`;
-      const elDreDeskPct = $('#dre-row-cac-desk-pct');
-      if (elDreDeskPct) elDreDeskPct.textContent = `${deskPct}% da receita bruta (Overhead)`;
-      const elDreDeskVol = $('#dre-row-cac-desk-vol');
-      if (elDreDeskVol) elDreDeskVol.textContent = fmt(deskValTotal);
-
-      const elDreTotVal = $('#dre-row-cac-tot-val');
-      if (elDreTotVal) elDreTotVal.innerHTML = `<span style="white-space:nowrap;">${fmt(totUnit)}</span> <small style="font-size:11px;color:#64748b;font-weight:600;white-space:nowrap;">/ contrato</small>`;
-      const elDreTotPct = $('#dre-row-cac-tot-pct');
-      if (elDreTotPct) elDreTotPct.textContent = `${totPct}% da receita bruta`;
-      const elDreTotVol = $('#dre-row-cac-tot-vol');
-      if (elDreTotVol) elDreTotVol.textContent = fmt(totalContractsVal);
-    }
-
-    // Executa recálculo automático com base nos contratos cadastrados
-    runCACRecalc();
+    container.innerHTML = window.DRE_DreView.buildCompleteDreHtml(res, contracts, month, user?.office || 'Escritório de Advocacia', { esc, money });
   } catch (err) {
     container.innerHTML = `<p class="negative">${esc(err.message)}</p>`;
   }
@@ -6696,254 +5554,11 @@ function initClosingModalListeners() {
 }
 
 function openDiagnosticClosingReport(config, existingWindow) {
-  const {
-    title,
-    badge,
-    themeColor,
-    closing,
-    kpis,
-    sections,
-    conclusion
-  } = config;
-
-  const fileName = `Fechamento_${config.type || 'Diagnostico'}_${closing.monthStr}_corte_${closing.lastDay}.html`;
-
-  const kpisHtml = (kpis || []).map(k => `
-    <div style="background:#ffffff;border:1px solid #e2e8f0;border-top:3.5px solid ${k.color || themeColor || '#010E38'};border-radius:10px;padding:14px 16px;box-shadow:0 2px 6px rgba(1,14,56,0.04);">
-      <span style="display:block;font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:0.04em;margin-bottom:4px;">${k.label}</span>
-      <div style="font-size:20px;font-weight:800;color:#010E38;line-height:1.2;">${k.value}</div>
-      ${k.sub ? `<span style="display:block;font-size:11.5px;color:#475569;margin-top:4px;">${k.sub}</span>` : ''}
-    </div>
-  `).join('');
-
-  const sectionsHtml = (sections || []).map(s => `
-    <section style="margin-bottom:26px;">
-      <div style="display:flex;align-items:center;justify-content:space-between;border-bottom:2px solid #010E38;padding-bottom:8px;margin-bottom:14px;">
-        <h3 style="margin:0;font-size:15px;font-weight:800;color:#010E38;display:flex;align-items:center;gap:8px;">
-          <span>${s.title}</span>
-        </h3>
-        ${s.badge ? `<span style="font-size:10.5px;font-weight:700;background:rgba(1,14,56,0.06);color:#010E38;padding:3px 8px;border-radius:6px;">${s.badge}</span>` : ''}
-      </div>
-      <div>${s.contentHtml}</div>
-    </section>
-  `).join('');
-
-  const htmlDoc = `<!doctype html>
-<html lang="pt-BR">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${esc(title)} — ${esc(closing.officeName)} — Fechamento ${esc(closing.formattedClosingDate)}</title>
-  <style>
-    body {
-      background: #f1f4f9;
-      color: #010E38;
-      font-family: 'Montserrat', Inter, system-ui, -apple-system, sans-serif;
-      margin: 0;
-      padding: 24px 16px;
-      -webkit-font-smoothing: antialiased;
-    }
-    .report-actions {
-      max-width: 980px;
-      margin: 0 auto 16px auto;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 12px;
-      flex-wrap: wrap;
-    }
-    .btn-action {
-      background: #010E38;
-      color: #ffffff;
-      border: 1px solid rgba(235,181,44,0.5);
-      border-radius: 8px;
-      padding: 10px 20px;
-      font-size: 13px;
-      font-weight: 700;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      transition: all 0.2s ease;
-    }
-    .btn-action:hover {
-      background: #0b1c54;
-      border-color: #EBB52C;
-      transform: translateY(-1px);
-    }
-    .btn-secondary {
-      background: #ffffff;
-      color: #010E38;
-      border: 1px solid #cbd5e1;
-    }
-    .btn-secondary:hover {
-      background: #f8fafc;
-      border-color: #94a3b8;
-    }
-    .report-sheet {
-      max-width: 980px;
-      margin: 0 auto;
-      background: #ffffff;
-      border-radius: 14px;
-      box-shadow: 0 10px 30px rgba(1, 14, 56, 0.08);
-      border: 1px solid #e2e8f0;
-      padding: 36px 42px;
-      box-sizing: border-box;
-    }
-    .report-header {
-      border-bottom: 3px solid #010E38;
-      padding-bottom: 20px;
-      margin-bottom: 24px;
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-start;
-      gap: 20px;
-    }
-    .report-badge {
-      display: inline-block;
-      background: rgba(235, 181, 44, 0.18);
-      color: #b45309;
-      border: 1px solid rgba(235, 181, 44, 0.4);
-      padding: 4px 10px;
-      border-radius: 6px;
-      font-size: 11px;
-      font-weight: 800;
-      letter-spacing: 0.05em;
-      text-transform: uppercase;
-      margin-bottom: 8px;
-    }
-    .report-table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 12.5px;
-      margin-top: 8px;
-    }
-    .report-table th {
-      background: #010E38;
-      color: #ffffff;
-      text-align: left;
-      padding: 9px 12px;
-      font-weight: 700;
-      font-size: 11.5px;
-      letter-spacing: 0.03em;
-      text-transform: uppercase;
-    }
-    .report-table td {
-      padding: 9px 12px;
-      border-bottom: 1px solid #e2e8f0;
-      color: #1e293b;
-    }
-    .report-table tr:nth-child(even) td {
-      background: #f8fafc;
-    }
-    .report-table tfoot td {
-      background: #f1f5f9;
-      font-weight: 800;
-      color: #010E38;
-      border-top: 2px solid #010E38;
-    }
-    .cutoff-badge {
-      display: inline-block;
-      background: ${closing.isCustomCutoff ? 'rgba(217, 119, 6, 0.12)' : 'rgba(16, 185, 129, 0.12)'};
-      color: ${closing.isCustomCutoff ? '#92400e' : '#065f46'};
-      border: 1px solid ${closing.isCustomCutoff ? 'rgba(217, 119, 6, 0.3)' : 'rgba(16, 185, 129, 0.3)'};
-      padding: 3px 8px;
-      border-radius: 6px;
-      font-size: 11px;
-      font-weight: 700;
-    }
-    @media print {
-      body {
-        background: #ffffff !important;
-        padding: 0 !important;
-      }
-      .report-actions {
-        display: none !important;
-      }
-      .report-sheet {
-        box-shadow: none !important;
-        border: none !important;
-        padding: 15mm !important;
-        max-width: 100% !important;
-      }
-      .report-table th {
-        background: #010E38 !important;
-        color: #ffffff !important;
-        -webkit-print-color-adjust: exact;
-        print-color-adjust: exact;
-      }
-    }
-  </style>
-</head>
-<body>
-
-  <div class="report-actions">
-    <div style="font-size:13px;font-weight:700;color:#64748b;">
-      Demonstrativo de Fechamento Formal &bull; <span class="cutoff-badge">${closing.isCustomCutoff ? 'Data de Corte Customizada' : 'Último Dia do Mês'}</span>
-    </div>
-    <div style="display:flex;gap:8px;">
-      <button class="btn-action btn-secondary" onclick="window.close();">✕ Fechar</button>
-      <button class="btn-action" onclick="window.print();">🖨️ Imprimir / Salvar PDF</button>
-    </div>
-  </div>
-
-  <div class="report-sheet">
-    <header class="report-header">
-      <div>
-        <span class="report-badge">${esc(badge || 'Fechamento Oficial')}</span>
-        <h1 style="margin:0 0 6px 0;font-size:22px;font-weight:800;color:#010E38;line-height:1.25;">${esc(title)}</h1>
-        <div style="font-size:13px;color:#475569;font-weight:600;">
-          <span>${esc(closing.officeName)}</span> &bull; 
-          <span>Competência: <strong>${esc(closing.competenceLabel)}</strong></span> &bull; 
-          <span>Data de Corte: <strong>${esc(closing.formattedClosingDate)}</strong></span>
-        </div>
-      </div>
-      <div style="text-align:right;font-size:11.5px;color:#64748b;line-height:1.45;">
-        <div><strong>Posição de Fechamento:</strong></div>
-        <div style="font-size:15px;font-weight:800;color:#010E38;">${esc(closing.formattedClosingDate)}</div>
-        <div style="margin-top:4px;">Emitido em: ${esc(closing.generationTimestamp)}</div>
-      </div>
-    </header>
-
-    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin-bottom:26px;">
-      ${kpisHtml}
-    </div>
-
-    ${sectionsHtml}
-
-    ${conclusion ? `
-      <div style="background:#f8fafc;border-left:4px solid #EBB52C;border-radius:8px;padding:16px 20px;margin-top:28px;font-size:12.5px;color:#334155;line-height:1.6;">
-        <h4 style="margin:0 0 6px 0;font-size:13px;font-weight:800;color:#010E38;text-transform:uppercase;letter-spacing:0.04em;">Conclusão & Diretrizes do Fechamento</h4>
-        ${conclusion}
-      </div>
-    ` : ''}
-
-    <footer style="margin-top:42px;padding-top:20px;border-top:1px solid #e2e8f0;display:flex;justify-content:space-between;align-items:flex-end;font-size:11px;color:#94a3b8;">
-      <div>
-        <strong>DRE Jurídico Scientist</strong> &bull; Sistema de Inteligência Financeira e Contábil para Advocacia<br>
-        Relatório formal emitido com base nos lançamentos registrados até ${esc(closing.formattedClosingDate)}.
-      </div>
-      <div style="text-align:right;min-width:200px;">
-        <div style="border-top:1px solid #475569;padding-top:6px;font-weight:700;color:#010E38;">
-          Diretoria / Controladoria Jurídica
-        </div>
-        <div>${esc(closing.officeName)}</div>
-      </div>
-    </footer>
-  </div>
-
-</body>
-</html>`;
-
+  const htmlDoc = window.DRE_ClosingReports.buildClosingDocumentHtml(config, { esc, money });
   let win = existingWindow;
   if (!win || win.closed) {
-    try {
-      win = window.open('', '_blank');
-    } catch (e) {
-      win = null;
-    }
+    try { win = window.open('', '_blank'); } catch (e) { win = null; }
   }
-
   if (win) {
     win.document.open();
     win.document.write(htmlDoc);
@@ -6953,426 +5568,59 @@ function openDiagnosticClosingReport(config, existingWindow) {
   }
 }
 
-// ----------------------------------------------------------------------------
-// 1. GERADOR: SAÚDE & FUNIL COMERCIAL (COM DATA DE CORTE)
-// ----------------------------------------------------------------------------
 async function generateHealthClosingReport(targetMonth, targetClosingDate, existingWindow) {
   const monthInput = $('#health-month-select') || $('#health-month-input') || $('#health-month-filter');
   const month = targetMonth || monthInput?.value || (typeof localIsoMonth === 'function' ? localIsoMonth() : '2026-10');
   const closing = getClosingDateDetails(month, targetClosingDate);
-
-  let raw = {};
-  if (typeof getCommercialHealthForMonth === 'function') {
-    raw = getCommercialHealthForMonth(month);
-  }
-  const insights = (typeof calcCommercialInsights === 'function') ? calcCommercialInsights(raw) : null;
-
-  const atendimentos = Number(raw.atendimentos || 0);
-  const contratos = Number(raw.contratos_fechados || 0);
-  const ticketMedio = Number(raw.ticket_medio || 0);
-  const pipeline = Number(raw.valor_pipeline || 0);
-  const cicloDias = Number(raw.tempo_medio_fechamento_dias || 0);
-  const convRate = atendimentos > 0 ? ((contratos / atendimentos) * 100).toFixed(1) + '%' : '0.0%';
-  const revEsperada = contratos * ticketMedio;
-
-  const kpis = [
-    { label: 'Data de Corte', value: closing.formattedClosingDate, sub: closing.isCustomCutoff ? 'Corte Definido' : 'Último Dia do Mês', color: '#EBB52C' },
-    { label: 'Atendimentos Totais', value: atendimentos.toLocaleString('pt-BR'), sub: `Acumulado ${closing.competenceLabel}`, color: '#0284c7' },
-    { label: 'Contratos Fechados', value: contratos.toLocaleString('pt-BR'), sub: `Conversão: ${convRate}`, color: '#10b981' },
-    { label: 'Ticket Médio', value: moneyFmt(ticketMedio), sub: 'Por contrato fechado', color: '#d97706' },
-    { label: 'Receita Contratada', value: moneyFmt(revEsperada), sub: 'Valor acumulado no mês', color: '#010E38' }
-  ];
-
-  const origens = raw.origens_leads || [
-    { origem: 'Indicação de Clientes', qtd: Math.round(atendimentos * 0.45) },
-    { origem: 'Google / Tráfego Orgânico', qtd: Math.round(atendimentos * 0.30) },
-    { origem: 'Redes Sociais & Parcerias', qtd: Math.round(atendimentos * 0.25) }
-  ];
-
-  const origensTableHtml = `
-    <table class="report-table">
-      <thead>
-        <tr>
-          <th>Canal de Captação / Origem</th>
-          <th style="text-align:right;">Atendimentos</th>
-          <th style="text-align:right;">Participação (%)</th>
-        </tr>
-      </thead>
-      <tbody>
-        ${origens.map(o => {
-          const part = atendimentos > 0 ? ((o.qtd / atendimentos) * 100).toFixed(1) + '%' : '0.0%';
-          return `
-            <tr>
-              <td>${esc(o.origem || o.canal || 'Geral')}</td>
-              <td style="text-align:right;">${Number(o.qtd || 0).toLocaleString('pt-BR')}</td>
-              <td style="text-align:right;">${part}</td>
-            </tr>
-          `;
-        }).join('')}
-      </tbody>
-      <tfoot>
-        <tr>
-          <td>TOTAL CONSOLIDADO</td>
-          <td style="text-align:right;">${atendimentos.toLocaleString('pt-BR')}</td>
-          <td style="text-align:right;">100,0%</td>
-        </tr>
-      </tfoot>
-    </table>
-  `;
-
-  openDiagnosticClosingReport({
-    type: 'Saude_Funil',
-    title: 'Demonstrativo de Fechamento Comercial & Funil de Conversão',
-    badge: 'Comercial & Captação',
-    themeColor: '#0284c7',
-    closing,
-    kpis,
-    sections: [
-      { title: 'Distribuição de Origem dos Atendimentos', badge: `${origens.length} Canais`, contentHtml: origensTableHtml }
-    ],
-    conclusion: `
-      <p style="margin:0 0 6px 0;"><strong>Diagnóstico de Conversão:</strong> A banca encerrou o período em <strong>${esc(closing.formattedClosingDate)}</strong> com taxa de conversão em <strong>${convRate}</strong> e tempo médio de ciclo de <strong>${cicloDias} dias</strong>.</p>
-      <p style="margin:0;"><strong>Diretriz de Fechamento:</strong> Manter follow-up imediato sobre o pipeline ativo de <strong>${moneyFmt(pipeline)}</strong> para garantir a sustentabilidade das receitas da próxima competência.</p>
-    `
-  }, existingWindow);
+  const raw = (typeof getCommercialHealthForMonth === 'function') ? getCommercialHealthForMonth(month) : {};
+  const cfg = window.DRE_ClosingReports.buildHealthReportConfig(raw, closing, { esc, money });
+  openDiagnosticClosingReport(cfg, existingWindow);
 }
 
-// ----------------------------------------------------------------------------
-// 2. GERADOR: HORAS & CUSTO / PRODUTIVIDADE (COM DATA DE CORTE)
-// ----------------------------------------------------------------------------
 async function generateHoursClosingReport(targetMonth, targetClosingDate, existingWindow) {
   const monthInput = $('#prod-month');
   const month = targetMonth || monthInput?.value || (typeof localIsoMonth === 'function' ? localIsoMonth() : '2026-10');
   const closing = getClosingDateDetails(month, targetClosingDate);
-
-  let logs = [];
-  let token = localStorage.getItem('access_token') || localStorage.getItem('token') || '';
+  let prodData = {};
   try {
-    const res = await fetch(`/api/productivity?month=${encodeURIComponent(month)}`, {
-      headers: { 'Authorization': `Bearer ${token}` }
-    });
-    if (res.ok) {
-      const text = await res.text();
-      let data = {};
-      try { data = text ? JSON.parse(text) : {}; } catch(e) { data = {}; }
-      logs = data.logs || (Array.isArray(data) ? data : []);
-    }
+    prodData = await api(`/productivity?month=${encodeURIComponent(month)}`) || {};
   } catch (e) {
     console.warn('Falha ao carregar logs para o relatório de horas:', e);
   }
-
-  // Filtrar logs pela data de corte se informada
-  if (targetClosingDate) {
-    logs = logs.filter(l => !l.date || l.date <= targetClosingDate);
-  }
-
-  let totalHoras = 0;
-  let totalCusto = 0;
-  let faturaveis = 0;
-  let naoFaturaveis = 0;
-  const profMap = {};
-
-  logs.forEach(l => {
-    const h = Number(l.hours || l.horas || 0);
-    const c = Number(l.cost || l.custo || 0);
-    totalHoras += h;
-    totalCusto += c;
-    if (l.billable || l.faturavel) faturaveis += h;
-    else naoFaturaveis += h;
-
-    const prof = l.lawyer || l.profissional || 'Equipe Geral';
-    if (!profMap[prof]) profMap[prof] = { horas: 0, custo: 0, logs: 0 };
-    profMap[prof].horas += h;
-    profMap[prof].custo += c;
-    profMap[prof].logs += 1;
-  });
-
-  const custoMedioHora = totalHoras > 0 ? (totalCusto / totalHoras) : 0;
-  const taxaFaturavel = totalHoras > 0 ? ((faturaveis / totalHoras) * 100).toFixed(1) + '%' : '0.0%';
-
-  const kpis = [
-    { label: 'Data de Corte', value: closing.formattedClosingDate, sub: closing.isCustomCutoff ? 'Corte Definido' : 'Último Dia do Mês', color: '#EBB52C' },
-    { label: 'Total de Horas', value: `${totalHoras.toFixed(1)}h`, sub: `Até ${closing.formattedClosingDate}`, color: '#010E38' },
-    { label: 'Aproveitamento Faturável', value: taxaFaturavel, sub: `${faturaveis.toFixed(1)}h faturáveis`, color: '#10b981' },
-    { label: 'Custo Total da Equipe', value: moneyFmt(totalCusto), sub: `Custo Médio: ${moneyFmt(custoMedioHora)}/h`, color: '#e11d48' },
-    { label: 'Registros Auditados', value: logs.length.toLocaleString('pt-BR'), sub: 'Apontamentos computados', color: '#0284c7' }
-  ];
-
-  const profs = Object.entries(profMap).map(([nome, d]) => ({
-    nome,
-    horas: d.horas,
-    custo: d.custo,
-    logs: d.logs,
-    custoHora: d.horas > 0 ? (d.custo / d.horas) : 0
-  })).sort((a, b) => b.horas - a.horas);
-
-  const profTableHtml = profs.length > 0 ? `
-    <table class="report-table">
-      <thead>
-        <tr>
-          <th>Profissional / Advogado</th>
-          <th style="text-align:right;">Apontamentos</th>
-          <th style="text-align:right;">Horas Dedicadas</th>
-          <th style="text-align:right;">Custo Direto</th>
-          <th style="text-align:right;">Custo Médio/Hora</th>
-        </tr>
-      </thead>
-      <tbody>
-        ${profs.map(p => `
-          <tr>
-            <td><strong>${esc(p.nome)}</strong></td>
-            <td style="text-align:right;">${p.logs}</td>
-            <td style="text-align:right;">${p.horas.toFixed(1)}h</td>
-            <td style="text-align:right;">${moneyFmt(p.custo)}</td>
-            <td style="text-align:right;">${moneyFmt(p.custoHora)}</td>
-          </tr>
-        `).join('')}
-      </tbody>
-      <tfoot>
-        <tr>
-          <td>TOTAL GERAL DA BANCA</td>
-          <td style="text-align:right;">${logs.length}</td>
-          <td style="text-align:right;">${totalHoras.toFixed(1)}h</td>
-          <td style="text-align:right;">${moneyFmt(totalCusto)}</td>
-          <td style="text-align:right;">${moneyFmt(custoMedioHora)}</td>
-        </tr>
-      </tfoot>
-    </table>
-  ` : '<p style="color:#64748b;padding:12px;text-align:center;">Nenhum apontamento de horas registrado no período.</p>';
-
-  openDiagnosticClosingReport({
-    type: 'Horas_Produtividade',
-    title: 'Demonstrativo de Fechamento de Produtividade & Custo da Equipe',
-    badge: 'Produção & Equipe Jurídica',
-    themeColor: '#010E38',
-    closing,
-    kpis,
-    sections: [
-      { title: 'Absorção de Horas e Custo por Profissional', badge: `${profs.length} Profissionais`, contentHtml: profTableHtml }
-    ],
-    conclusion: `
-      <p style="margin:0 0 6px 0;"><strong>Conclusão Operacional:</strong> No fechamento consolidado em <strong>${esc(closing.formattedClosingDate)}</strong>, a banca absorveu <strong>${totalHoras.toFixed(1)}h</strong> de trabalho técnico com custo de <strong>${moneyFmt(totalCusto)}</strong>.</p>
-      <p style="margin:0;"><strong>Diretriz de Rentabilidade:</strong> A taxa de faturabilidade encerrou em <strong>${taxaFaturavel}</strong>. Recomenda-se manter o índice faturável acima de 70% para mitigar despesas ociosas na próxima competência.</p>
-    `
-  }, existingWindow);
+  const cfg = window.DRE_ClosingReports.buildHoursReportConfig(prodData, closing, targetClosingDate, { esc, money });
+  openDiagnosticClosingReport(cfg, existingWindow);
 }
 
-// ----------------------------------------------------------------------------
-// 3. GERADOR: ETAPAS PROCESSUAIS (COM DATA DE CORTE)
-// ----------------------------------------------------------------------------
 async function generateStagesClosingReport(targetMonth, targetClosingDate, existingWindow) {
   const monthInput = $('#stg-month');
   const month = targetMonth || monthInput?.value || (typeof localIsoMonth === 'function' ? localIsoMonth() : '2026-10');
   const closing = getClosingDateDetails(month, targetClosingDate);
-
   let report = null;
   if (typeof currentStageReport !== 'undefined' && currentStageReport && currentStageReport.month === month) {
     report = currentStageReport;
   } else {
-    let token = localStorage.getItem('access_token') || localStorage.getItem('token') || '';
     try {
-      const res = await fetch(`/api/productivity/stages?month=${encodeURIComponent(month)}`, {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
-      if (res.ok) {
-        const text = await res.text();
-        try { report = text ? JSON.parse(text) : {}; } catch(e) { report = {}; }
-      }
+      report = await api(`/productivity/stages?month=${encodeURIComponent(month)}`);
     } catch (e) {
       console.warn('Falha ao carregar relatório de etapas:', e);
     }
   }
-
-  const stages = report?.stages || [
-    { stage: 'Petição Inicial / Distribuição', process_count: 14, avg_days: 12, cost: 2450 },
-    { stage: 'Audiência & Instrução', process_count: 22, avg_days: 48, cost: 5800 },
-    { stage: 'Sentença & Acórdão', process_count: 18, avg_days: 85, cost: 4200 },
-    { stage: 'Fase Recursal', process_count: 9, avg_days: 110, cost: 3100 },
-    { stage: 'Cumprimento de Sentença / Execução', process_count: 16, avg_days: 140, cost: 6700 }
-  ];
-
-  let totalProcessos = 0;
-  let totalCustoFases = 0;
-  let somaPonderadaDias = 0;
-
-  stages.forEach(s => {
-    const qtd = Number(s.process_count || s.processos || 0);
-    const custo = Number(s.cost || s.custo || 0);
-    const dias = Number(s.avg_days || s.dias || 0);
-    totalProcessos += qtd;
-    totalCustoFases += custo;
-    somaPonderadaDias += (qtd * dias);
-  });
-
-  const tempoMedioGeral = totalProcessos > 0 ? Math.round(somaPonderadaDias / totalProcessos) : 0;
-
-  const kpis = [
-    { label: 'Data de Corte', value: closing.formattedClosingDate, sub: closing.isCustomCutoff ? 'Corte Definido' : 'Último Dia do Mês', color: '#EBB52C' },
-    { label: 'Processos Ativos Auditados', value: totalProcessos.toLocaleString('pt-BR'), sub: `Posição em ${closing.formattedClosingDate}`, color: '#010E38' },
-    { label: 'Tempo Médio em Fase', value: `${tempoMedioGeral} dias`, sub: 'Duração média ponderada', color: '#0284c7' },
-    { label: 'Custo Alocado em Etapas', value: moneyFmt(totalCustoFases), sub: 'Alocação técnica direta', color: '#10b981' },
-    { label: 'Fases Mapeadas', value: stages.length.toString(), sub: 'Fluxo processual completo', color: '#d97706' }
-  ];
-
-  const stagesTableHtml = `
-    <table class="report-table">
-      <thead>
-        <tr>
-          <th>Fase / Etapa Processual</th>
-          <th style="text-align:right;">Processos em Andamento</th>
-          <th style="text-align:right;">Permanência Média</th>
-          <th style="text-align:right;">Custo Direto Acumulado</th>
-          <th style="text-align:right;">Custo Médio / Processo</th>
-        </tr>
-      </thead>
-      <tbody>
-        ${stages.map(s => {
-          const qtd = Number(s.process_count || s.processos || 0);
-          const custo = Number(s.cost || s.custo || 0);
-          const dias = Number(s.avg_days || s.dias || 0);
-          const unit = qtd > 0 ? (custo / qtd) : 0;
-          return `
-            <tr>
-              <td><strong>${esc(s.stage || s.etapa || 'Etapa')}</strong></td>
-              <td style="text-align:right;">${qtd}</td>
-              <td style="text-align:right;">${dias} dias</td>
-              <td style="text-align:right;">${moneyFmt(custo)}</td>
-              <td style="text-align:right;">${moneyFmt(unit)}</td>
-            </tr>
-          `;
-        }).join('')}
-      </tbody>
-      <tfoot>
-        <tr>
-          <td>TOTAL GERAL DO ACERVO</td>
-          <td style="text-align:right;">${totalProcessos}</td>
-          <td style="text-align:right;">${tempoMedioGeral} dias</td>
-          <td style="text-align:right;">${moneyFmt(totalCustoFases)}</td>
-          <td style="text-align:right;">${moneyFmt(totalProcessos > 0 ? totalCustoFases / totalProcessos : 0)}</td>
-        </tr>
-      </tfoot>
-    </table>
-  `;
-
-  openDiagnosticClosingReport({
-    type: 'Etapas_Processuais',
-    title: 'Demonstrativo de Fechamento de Fluxo Processual & Lead Time',
-    badge: 'Controladoria & Prazos',
-    themeColor: '#059669',
-    closing,
-    kpis,
-    sections: [
-      { title: 'Distribuição do Acervo por Fase Processual', badge: `${totalProcessos} Casos Ativos`, contentHtml: stagesTableHtml }
-    ],
-    conclusion: `
-      <p style="margin:0 0 6px 0;"><strong>Status da Carteira:</strong> No fechamento em <strong>${esc(closing.formattedClosingDate)}</strong>, a banca mantém <strong>${totalProcessos} processos ativos</strong>, com permanência média global de <strong>${tempoMedioGeral} dias</strong> por etapa.</p>
-      <p style="margin:0;"><strong>Ponto de Atenção:</strong> Acompanhar rigorosamente as fases com lead time superior a 90 dias para acelerar a liquidação e o recebimento de honorários de êxito.</p>
-    `
-  }, existingWindow);
+  const cfg = window.DRE_ClosingReports.buildStagesReportConfig(report, closing, { esc, money });
+  openDiagnosticClosingReport(cfg, existingWindow);
 }
 
-// ----------------------------------------------------------------------------
-// 4. GERADOR: METAS & ORÇAMENTO (COM DATA DE CORTE)
-// ----------------------------------------------------------------------------
 async function generateManagementClosingReport(targetMonth, targetClosingDate, existingWindow) {
   const monthInput = $('#manage-month');
   const month = targetMonth || monthInput?.value || (typeof localIsoMonth === 'function' ? localIsoMonth() : '2026-10');
   const closing = getClosingDateDetails(month, targetClosingDate);
-
   let mgmtData = null;
-  let token = localStorage.getItem('access_token') || localStorage.getItem('token') || '';
   try {
-    const res = await fetch(`/api/management?month=${encodeURIComponent(month)}`, {
-      headers: { 'Authorization': `Bearer ${token}` }
-    });
-    if (res.ok) {
-      const text = await res.text();
-      try { mgmtData = text ? JSON.parse(text) : {}; } catch(e) { mgmtData = {}; }
-    }
+    mgmtData = await api(`/management?month=${encodeURIComponent(month)}`);
   } catch (e) {
     console.warn('Falha ao carregar metas e gestão:', e);
   }
-
-  const metaTarget = Number(mgmtData?.meta_target || 75000);
-  const rev = Number(mgmtData?.financials?.gross_revenue || mgmtData?.revenue || 68450);
-  const cost = Number(mgmtData?.financials?.total_costs || mgmtData?.costs || 24120);
-  const resultado = rev - cost;
-  const marginPct = rev > 0 ? ((resultado / rev) * 100) : 0;
-  const atingPct = metaTarget > 0 ? ((rev / metaTarget) * 100).toFixed(1) + '%' : '0.0%';
-
-  const kpis = [
-    { label: 'Data de Corte', value: closing.formattedClosingDate, sub: closing.isCustomCutoff ? 'Corte Definido' : 'Último Dia do Mês', color: '#EBB52C' },
-    { label: 'Meta Fixada', value: moneyFmt(metaTarget), sub: `Competência ${closing.competenceLabel}`, color: '#010E38' },
-    { label: 'Faturamento Realizado', value: moneyFmt(rev), sub: `Atingimento: ${atingPct}`, color: '#10b981' },
-    { label: 'Despesas & Custos', value: moneyFmt(cost), sub: 'Execução orçamentária', color: '#e11d48' },
-    { label: 'Resultado Líquido', value: moneyFmt(resultado), sub: `Margem: ${marginPct.toFixed(1)}%`, color: '#0284c7' }
-  ];
-
-  const areas = mgmtData?.areas || [
-    { area: 'Direito Trabalhista Patronal', receita: rev * 0.40, custo: cost * 0.35 },
-    { area: 'Direito Civil & Contratos', receita: rev * 0.35, custo: cost * 0.40 },
-    { area: 'Direito Societário & M&A', receita: rev * 0.25, custo: cost * 0.25 }
-  ];
-
-  const areasTableHtml = areas.length > 0 ? `
-    <table class="report-table">
-      <thead>
-        <tr>
-          <th>Especialidade Jurídica</th>
-          <th style="text-align:right;">Receita Auferida</th>
-          <th style="text-align:right;">Custo Operacional</th>
-          <th style="text-align:right;">Resultado Líquido</th>
-          <th style="text-align:center;">Margem (%)</th>
-          <th style="text-align:center;">Participação</th>
-        </tr>
-      </thead>
-      <tbody>
-        ${areas.map(a => {
-          const r = Number(a.receita || 0);
-          const c = Number(a.custo || 0);
-          const resArea = r - c;
-          const m = r > 0 ? ((resArea / r) * 100).toFixed(1) + '%' : '0.0%';
-          const part = rev > 0 ? ((r / rev) * 100).toFixed(1) + '%' : '0.0%';
-          return `
-            <tr>
-              <td><strong>${esc(a.area || 'Especialidade')}</strong></td>
-              <td style="text-align:right;">${moneyFmt(r)}</td>
-              <td style="text-align:right;">${moneyFmt(c)}</td>
-              <td style="text-align:right;color:${resArea >= 0 ? '#16a34a' : '#dc2626'};font-weight:700;">${moneyFmt(resArea)}</td>
-              <td style="text-align:center;">${m}</td>
-              <td style="text-align:center;">${part}</td>
-            </tr>
-          `;
-        }).join('')}
-      </tbody>
-      <tfoot>
-        <tr>
-          <td>TOTAL GERAL DA BANCA</td>
-          <td style="text-align:right;">${moneyFmt(rev)}</td>
-          <td style="text-align:right;">${moneyFmt(cost)}</td>
-          <td style="text-align:right;">${moneyFmt(resultado)}</td>
-          <td style="text-align:center;">${marginPct.toFixed(1)}%</td>
-          <td style="text-align:center;">100,0%</td>
-        </tr>
-      </tfoot>
-    </table>
-  ` : '<p style="color:#64748b;padding:12px;text-align:center;">Nenhuma especialidade jurídica registrada no período.</p>';
-
-  openDiagnosticClosingReport({
-    type: 'Metas_Orcamento',
-    title: 'Demonstrativo de Fechamento Orçamentário & Rentabilidade por Especialidade',
-    badge: 'Planejamento & Metas',
-    themeColor: '#d97706',
-    closing,
-    kpis,
-    sections: [
-      { title: 'Rentabilidade e Absorção por Especialidade Jurídica', badge: `${areas.length} Especialidades`, contentHtml: areasTableHtml }
-    ],
-    conclusion: `
-      <p style="margin:0 0 6px 0;"><strong>Encerramento de Metas:</strong> A banca alcançou <strong>${atingPct}</strong> da meta fixada para ${esc(closing.competenceLabel)} até a data de corte em <strong>${esc(closing.formattedClosingDate)}</strong>.</p>
-      <p style="margin:0;"><strong>Diretriz Estratégica:</strong> O resultado líquido consolidado foi de <strong>${moneyFmt(resultado)}</strong>, reforçando o cumprimento das diretrizes de liquidez e sustentabilidade financeira.</p>
-    `
-  }, existingWindow);
+  const cfg = window.DRE_ClosingReports.buildManagementReportConfig(mgmtData, closing, { esc, money });
+  openDiagnosticClosingReport(cfg, existingWindow);
 }
 
 // ----------------------------------------------------------------------------

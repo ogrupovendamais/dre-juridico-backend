@@ -54,15 +54,15 @@
       let idempotencyKey = null;
 
       if (guarded) {
-        if (!cryptoImpl?.subtle || !cryptoImpl?.randomUUID) {
+        if (!cryptoImpl?.subtle || !cryptoImpl?.randomUUID || typeof sha256hex28 !== 'function') {
           throw new Error('Operacoes financeiras exigem HTTPS ou localhost para recuperacao segura.');
         }
         const digest = await sha256hex28(token + '\n' + method + '\n' + url + '\n' + (options.body || ''));
         storageKey = IDEM_PREFIX28 + digest;
-        idempotencyKey = storage.getItem(storageKey);
+        idempotencyKey = storage ? storage.getItem(storageKey) : null;
         if (!idempotencyKey) {
           idempotencyKey = 'pwa_' + cryptoImpl.randomUUID().replace(/-/g, '');
-          storage.setItem(storageKey, idempotencyKey);
+          if (storage) storage.setItem(storageKey, idempotencyKey);
         }
         pendingFinancialRequests.set(storageKey, idempotencyKey);
         options = {
@@ -92,7 +92,7 @@
       // Falhas 5xx/502/504 sao indeterminadas: preservar chave para reenvio seguro.
       if (!response.ok) {
         if (storageKey && response.status >= 400 && response.status < 500) {
-          storage.removeItem(storageKey);
+          if (storage) storage.removeItem(storageKey);
           pendingFinancialRequests.delete(storageKey);
         }
         const j = await response.json().catch(() => ({}));
@@ -108,7 +108,7 @@
       }
 
       if (storageKey) {
-        storage.removeItem(storageKey);
+        if (storage) storage.removeItem(storageKey);
         pendingFinancialRequests.delete(storageKey);
       }
 
