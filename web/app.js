@@ -256,33 +256,20 @@ function getDeduplicatedNatures(list) {
 }
 
 function getEntryNatureName(e) {
-  if (!e || !e.nature_id || typeof operationNatures === 'undefined' || !Array.isArray(operationNatures)) return '';
-  const n = operationNatures.find(x => String(x.id) === String(e.nature_id));
-  return n ? n.name : '';
+  const natures = typeof operationNatures !== 'undefined' ? operationNatures : [];
+  return window.DRE_EntriesUtils.getEntryNatureName(e, natures);
 }
 
 function getFilteredEntries() {
-  const q = ($('#entries-search')?.value || '').trim().toLocaleLowerCase('pt-BR');
-  const kind = $('#entries-kind')?.value || '';
-  const natureId = $('#entries-nature')?.value || '';
-  const month = $('#entries-month')?.value || '';
-  const dateFrom = $('#entries-date-from')?.value || '';
-  const dateTo = $('#entries-date-to')?.value || '';
-
-  return entries.filter(e => {
-    const natName = getEntryNatureName(e);
-    if (q && !(String(e.descricao) + ' ' + String(e.area) + ' ' + natName).toLocaleLowerCase('pt-BR').includes(q)) return false;
-    if (kind === 'saidas') {
-      if (e.tipo !== 'despesa' && e.tipo !== 'custo') return false;
-    } else if (kind && e.tipo !== kind) {
-      return false;
-    }
-    if (natureId && String(e.nature_id || '') !== String(natureId)) return false;
-    if (month && !(e.data || '').startsWith(month)) return false;
-    if (dateFrom && (e.data || '') < dateFrom) return false;
-    if (dateTo && (e.data || '') > dateTo) return false;
-    return true;
-  });
+  const natures = typeof operationNatures !== 'undefined' ? operationNatures : [];
+  return window.DRE_EntriesUtils.filterEntriesList(entries, {
+    q: $('#entries-search')?.value || '',
+    kind: $('#entries-kind')?.value || '',
+    natureId: $('#entries-nature')?.value || '',
+    month: $('#entries-month')?.value || '',
+    dateFrom: $('#entries-date-from')?.value || '',
+    dateTo: $('#entries-date-to')?.value || ''
+  }, natures);
 }
 
 function populateEntriesNatureFilter() {
