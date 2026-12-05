@@ -47,7 +47,18 @@ function copyCodeOnly(srcDir, destDir) {
   const allowedJson = new Set(['dre_groups.json', 'operation_natures.json']);
   for (const name of fs.readdirSync(srcDir)) {
     const full = path.join(srcDir, name);
-    if (!fs.statSync(full).isFile()) continue;
+    const st = fs.statSync(full);
+    if (st.isDirectory()) {
+      if (name === 'lib') {
+        const libDest = path.join(destDir, 'lib');
+        fs.mkdirSync(libDest, { recursive: true });
+        for (const lf of fs.readdirSync(full)) {
+          if (lf.endsWith('.php')) fs.copyFileSync(path.join(full, lf), path.join(libDest, lf));
+        }
+      }
+      continue;
+    }
+    if (!st.isFile()) continue;
     const isPhp = name.endsWith('.php') && name !== 'db_config.php';
     if (isPhp || allowedJson.has(name)) fs.copyFileSync(full, path.join(destDir, name));
   }
