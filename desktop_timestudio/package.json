@@ -1,0 +1,51 @@
+{
+  "name": "time-studio-dre-juridico",
+  "productName": "Time Studio - DRE Juridico",
+  "version": "1.0.0",
+  "author": "Venda+ Tech",
+  "description": "Aplicativo Desktop Time Studio com timer na Barra de Tarefas e Bandeja do Windows",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder --win nsis"
+  },
+  "build": {
+    "appId": "cloud.grupovendamaistech.timestudio",
+    "productName": "Time Studio DRE Juridico",
+    "afterPack": "afterPack.js",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "taskbarIcon.js",
+      "miniTimer.html",
+      "icon.ico",
+      "icon.png"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        }
+      ],
+      "icon": "icon.ico",
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Time Studio - DRE Juridico",
+      "installerIcon": "icon.ico",
+      "uninstallerIcon": "icon.ico"
+    }
+  },
+  "devDependencies": {
+    "electron": "^35.0.0",
+    "electron-builder": "^25.1.8"
+  }
+}

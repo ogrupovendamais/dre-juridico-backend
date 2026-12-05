@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 0 10px;
+      background: linear-gradient(135deg, #010E38, #09194D);
+      color: #fff;
+      font-family: system-ui, -apple-system, sans-serif;
+      border: 1px solid rgba(235, 181, 44, 0.55);
+      height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      -webkit-app-region: drag;
+      user-select: none;
+      overflow: hidden;
+    }
+    button {
+      -webkit-app-region: no-drag;
+      cursor: pointer;
+      transition: transform .1s, opacity .15s;
+    }
+    button:active { transform: scale(0.95); }
+    .left { display: flex; align-items: center; gap: 7px; min-width: 0; flex: 1; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: #22C55E; box-shadow: 0 0 8px #22C55E; flex-shrink: 0; }
+    .clk { font-size: 16px; font-weight: 900; font-family: Consolas, monospace; color: #FDE047; letter-spacing: .6px; flex-shrink: 0; }
+    .ct { font-size: 11px; color: #CBD5E1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 110px; }
+    .btns { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
+    .b1 { padding: 5px 8px; border-radius: 6px; border: 1px solid rgba(235, 181, 44, 0.45); background: rgba(255, 255, 255, 0.1); color: #fff; font-weight: 700; font-size: 11px; white-space: nowrap; }
+    .b2 { padding: 5px 8px; border-radius: 6px; border: none; background: #EF4444; color: #fff; font-weight: 700; font-size: 11px; white-space: nowrap; }
+    .bx { background: none; border: none; color: #94A3B8; font-size: 12px; padding: 2px 4px; }
+  </style>
+</head>
+<body>
+  <div class="left">
+    <span class="dot" id="m-dot"></span>
+    <span class="clk" id="m-clk">00:00:00</span>
+    <span class="ct" id="m-ct" title="Contrato ativo">—</span>
+  </div>
+  <div class="btns">
+    <button class="b1" id="m-pause">⏸️ Pausar</button>
+    <button class="b2" id="m-stop">⏹ Finalizar</button>
+    <button class="bx" id="m-hide" title="Ocultar barra">✕</button>
+  </div>
+  <script>
+    let armed = false, tm = null;
+    document.getElementById('m-hide').onclick = () => window.dreDesktop?.sendAction('hide-mini');
+    document.getElementById('m-pause').onclick = () => window.dreDesktop?.sendAction('pause-resume');
+    document.getElementById('m-stop').onclick = () => {
+      const b = document.getElementById('m-stop');
+      if (!armed) {
+        armed = true;
+        b.textContent = '✓ Confirmar?';
+        b.style.background = '#16A34A';
+        tm = setTimeout(() => {
+          armed = false;
+          b.textContent = '⏹ Finalizar';
+          b.style.background = '#EF4444';
+        }, 4000);
+        return;
+      }
+      clearTimeout(tm);
+      armed = false;
+      b.textContent = '⏹ Finalizar';
+      b.style.background = '#EF4444';
+      window.dreDesktop?.sendAction('finish');
+    };
+  </script>
+</body>
+</html>
