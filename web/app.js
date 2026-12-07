@@ -3980,21 +3980,90 @@ function exportDrePdfA4() {
   <meta charset="UTF-8">
   <title>DRE - ${esc(officeName)} - ${esc(monthVal)}</title>
   <style>
-    @page { size: A4 portrait; margin: 12mm; }
+    @page { size: A4 portrait; margin: 10mm 12mm; }
     ${brandStyles}
     ${naturesStyles}
     ${printStyles}
-    body { background: #fff; color: #010E38; font-family: Montserrat, Inter, Arial, sans-serif; margin: 0; padding: 0; font-size: 11px; }
-    .print-header, .print-signatures { display: block !important; }
-    .print-signatures { display: flex !important; justify-content: space-between; gap: 24px; margin-top: 28px; }
-    .cac-accordion-body { display: block !important; }
-    .dre-cascade-table, table { width: 100%; border-collapse: collapse; }
-    .panel { break-inside: avoid; page-break-inside: avoid; }
+    *, *::before, *::after {
+      animation: none !important;
+      transition: none !important;
+      -webkit-print-color-adjust: exact !important;
+      print-color-adjust: exact !important;
+    }
+    body {
+      background: #fff !important;
+      color: #010E38 !important;
+      font-family: Montserrat, Inter, Arial, sans-serif !important;
+      margin: 0 !important;
+      padding: 0 !important;
+      font-size: 9.5pt !important;
+    }
+    .print-header { display: block !important; margin-bottom: 10px !important; }
+    .print-signatures {
+      display: flex !important;
+      justify-content: space-between !important;
+      gap: 24px !important;
+      margin-top: 20px !important;
+      break-inside: avoid !important;
+      page-break-inside: avoid !important;
+    }
+    .dre-cascade-table, table { width: 100% !important; border-collapse: collapse !important; font-size: 8.5pt !important; }
+    .dre-cascade-table td, .dre-cascade-table th, table td, table th { padding: 4px 7px !important; }
+    .panel {
+      break-inside: avoid !important;
+      page-break-inside: avoid !important;
+      padding: 12px 14px !important;
+      margin-top: 12px !important;
+      box-shadow: none !important;
+    }
+    .cac-accordion-chevron, .cac-mobile-pill { display: none !important; }
+    .cac-accordion-header { display: block !important; padding: 0 0 6px 0 !important; min-height: 0 !important; }
+    .cac-accordion-body {
+      display: block !important;
+      opacity: 1 !important;
+      height: auto !important;
+      overflow: visible !important;
+      padding: 4px 0 0 0 !important;
+    }
+    .cac-pane {
+      display: block !important;
+      padding: 10px 12px !important;
+      margin-bottom: 10px !important;
+      overflow: visible !important;
+      break-inside: avoid !important;
+      page-break-inside: avoid !important;
+    }
+    .cac-pane .cards {
+      display: grid !important;
+      grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+      gap: 6px !important;
+      margin-bottom: 8px !important;
+      overflow: visible !important;
+    }
+    .cac-pane .card {
+      display: block !important;
+      height: auto !important;
+      min-height: 0 !important;
+      padding: 6px 8px !important;
+      overflow: visible !important;
+      border: 1px solid #cbd5e1 !important;
+      border-radius: 6px !important;
+      background: #ffffff !important;
+      box-shadow: none !important;
+    }
+    .cac-pane .card .label { font-size: 7.5pt !important; margin-bottom: 2px !important; color: #475569 !important; }
+    .cac-pane .card strong { font-size: 9.5pt !important; display: block !important; color: #010E38 !important; }
+    .cac-pane .card .meta { font-size: 7pt !important; margin-top: 2px !important; color: #64748b !important; }
+    #cac-mkt-status-box, #cac-desk-status-box, #cac-tot-status-box {
+      padding: 6px 10px !important;
+      font-size: 8pt !important;
+      margin-top: 4px !important;
+    }
   </style>
 </head>
 <body>
   ${clone.innerHTML}
-  <script>window.onload = function(){ setTimeout(function(){ window.print(); }, 150); };<\/script>
+  <script>window.onload = function(){ setTimeout(function(){ window.print(); }, 250); };<\/script>
 </body>
 </html>`;
 
