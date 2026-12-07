@@ -236,7 +236,7 @@ function dre_handle_timestudio_entries_routes($ep_clean, $method, $body, $curren
                     ? (string)($ct['label'] ?? $ct['name'])
                     : ('Contrato #' . $cid);
 
-                $sid_in = trim((string)($entry['stage_id'] ?? ''));
+                $sid_in = trim((string)($entry['stage_id'] ?? ($entry['contract_stage_id'] ?? '')));
                 $st_name_in = $sid_in !== '' ? dre_resolve_ts_stage_name($sid_in, $entry['stage_name'] ?? '') : '';
                 $new_wl = [
                     'id' => 'wl-' . uniqid(),
@@ -250,6 +250,9 @@ function dre_handle_timestudio_entries_routes($ep_clean, $method, $body, $curren
                     'stage_id' => $sid_in,
                     'stage_name' => $st_name_in,
                     'activity_type' => trim((string)($entry['activity_type'] ?? 'Atuação Jurídica')),
+                    'start_time' => trim((string)($entry['start_time'] ?? '')),
+                    'end_time' => trim((string)($entry['end_time'] ?? '')),
+                    'pause_minutes' => max(0, intval($entry['pause_minutes'] ?? 0)),
                     'date' => $entry['work_date'] ?? date('Y-m-d'),
                     'work_date' => $entry['work_date'] ?? date('Y-m-d'),
                     'minutes' => $mins,
@@ -453,6 +456,7 @@ function dre_handle_timestudio_heartbeat($get_request_json, $current_sess) {
         'contract_id' => (string)($input['contract_id'] ?? ''),
         'contract_label' => trim((string)($input['contract_label'] ?? '')),
         'stage_id' => $input['stage_id'] ?? null,
+        'stage_name' => !empty($input['stage_id']) ? dre_resolve_ts_stage_name($input['stage_id'], $input['stage_name'] ?? '') : '',
         'activity_type' => trim((string)($input['activity_type'] ?? '')),
         'description' => trim((string)($input['description'] ?? '')),
         'started_at_ms' => (int)$started_at_ms,

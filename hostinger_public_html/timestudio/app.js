@@ -953,14 +953,20 @@
     const today = `${nowLocal.getFullYear()}-${String(nowLocal.getMonth() + 1).padStart(2, '0')}-${String(nowLocal.getDate()).padStart(2, '0')}`;
     const idempotencyKey = 'ts_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9);
 
+    const curUser = user || (() => { try { return JSON.parse(localStorage.getItem('timestudio_user') || 'null'); } catch { return null; } })();
+    const stOptionText = st.stageId ? ($('#timer-stage')?.selectedOptions?.[0]?.textContent || '') : '';
     enqueueWorklog({
       idempotency_key: idempotencyKey,
       contract_id: st.contractId,
       stage_id: st.stageId || null,
+      stage_name: stOptionText,
       activity_type: st.activityType || 'Petição / Manifestação',
       work_date: today,
       minutes: minutes,
-      description: description
+      description: description,
+      professional_id: curUser?.id || '',
+      professional_name: curUser?.name || '',
+      created_at: new Date().toISOString()
     });
 
     closeReminderModal();
@@ -1110,11 +1116,13 @@
     }
 
     const idempotencyKey = 'ts_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9);
+    const manualStageName = stageId ? ($('#manual-stage')?.selectedOptions?.[0]?.textContent || '') : '';
     enqueueWorklog({
       idempotency_key: idempotencyKey,
       contract_id: contract,
       contract_stage_id: stageId,
       stage_id: stageId,
+      stage_name: manualStageName,
       activity_type: activityType,
       start_time: startTime,
       end_time: endTime,
