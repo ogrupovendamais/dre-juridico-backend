@@ -151,7 +151,7 @@
   // Register PWA Service Worker
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('./sw.js?v=20261030_final3', { scope: './' })
+      navigator.serviceWorker.register('./sw.js?v=20261207_e1', { scope: './' })
         .then(reg => { reg.update(); console.log('Time Studio SW atualizado:', reg.scope); })
         .catch(err => console.warn('Falha ao registrar Time Studio SW:', err));
     });
