@@ -7538,8 +7538,8 @@ html.dark-mode div[style*="background:#fefce8"],
             <select id="plan-prof" required style="padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;"></select>
           </label>
           <label style="margin:0;display:flex;flex-direction:column;gap:5px;font-size:12.5px;font-weight:700;">
-            Minutos Disponíveis no Mês (ex: 9600 min = 160h)
-            <input id="plan-available" type="number" min="1" max="44640" placeholder="Ex: 9600" required style="padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;" />
+            Horas Disponíveis no Mês (hh:mm)
+            <input id="plan-available" type="text" inputmode="numeric" maxlength="6" pattern="^\d{1,3}:[0-5]\d$" placeholder="Ex: 160:00" title="Informe horas e minutos no formato hh:mm (ex: 160:00)" required style="padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;" />
           </label>
           <button class="btn secondary" type="submit" style="margin-top:auto;font-weight:700;padding:9px;border-radius:8px;font-size:13px;">Salvar Capacidade</button>
         </form>

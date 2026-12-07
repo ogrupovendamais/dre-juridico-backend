@@ -2201,7 +2201,51 @@ async function refreshPlanning(){if(!user)return;try{
  $('#plan-status').textContent=(data?.warnings||[]).join(' ');
  }catch(err){$('#plan-status').textContent='Erro no planejamento de capacidade: '+err.message;}}
 
-$('#plan-capacity-form')?.addEventListener('submit',async e=>{e.preventDefault();if(!canWrite())return;try{await api('/planning/capacity',{method:'POST',body:JSON.stringify({professional_id:$('#plan-prof').value,month:$('#manage-month')?.value||$('#plan-month')?.value||'2026-10',available_minutes:Number($('#plan-available').value)})});await refreshPlanning();}catch(err){$('#plan-status').textContent=err.message;}});
+function parseCapacityHhMmToMinutes(raw) {
+  const txt = String(raw || '').trim();
+  const m = txt.match(/^(\d{1,3}):([0-5]\d)$/);
+  if (!m) return null;
+  const total = Number(m[1]) * 60 + Number(m[2]);
+  return (total >= 1 && total <= 44640) ? total : null;
+}
+
+$('#plan-available')?.addEventListener('input', ev => {
+  const el = ev.target;
+  el.value = el.value.replace(/[^\d:]/g, '');
+});
+
+$('#plan-available')?.addEventListener('blur', ev => {
+  const el = ev.target;
+  const v = el.value.trim();
+  if (!v) return;
+  if (/^\d{1,3}$/.test(v)) {
+    el.value = `${v}:00`;
+  } else if (/^\d{3,5}$/.test(v)) {
+    const h = v.slice(0, -2);
+    const m = v.slice(-2);
+    if (Number(m) < 60) el.value = `${h}:${m}`;
+  }
+});
+
+$('#plan-capacity-form')?.addEventListener('submit',async e=>{
+  e.preventDefault();
+  if(!canWrite())return;
+  const rawAvail = $('#plan-available')?.value || '';
+  const availMinutes = parseCapacityHhMmToMinutes(rawAvail);
+  if (availMinutes === null) {
+    const msg = 'Informe a capacidade no formato hh:mm (ex: 160:00, com minutos de 00 a 59).';
+    if ($('#plan-status')) $('#plan-status').textContent = msg;
+    if (typeof showToast === 'function') showToast(msg, 'warning');
+    $('#plan-available')?.focus();
+    return;
+  }
+  try{
+    await api('/planning/capacity',{method:'POST',body:JSON.stringify({professional_id:$('#plan-prof').value,month:$('#manage-month')?.value||$('#plan-month')?.value||'2026-10',available_minutes:availMinutes})});
+    if ($('#plan-available')) $('#plan-available').value = '';
+    if (typeof showToast === 'function') showToast(`Capacidade mensal (${rawAvail}) salva com sucesso.`, 'success');
+    await refreshPlanning();
+  }catch(err){if($('#plan-status'))$('#plan-status').textContent=err.message;}
+});
 $('#plan-pool-form')?.addEventListener('submit',async e=>{e.preventDefault();if(!canWrite())return;try{await api('/planning/overhead',{method:'POST',body:JSON.stringify({month:$('#manage-month')?.value||$('#plan-month')?.value||'2026-10',label:$('#plan-label').value,amount:$('#plan-amount').value,basis:'minutes_logged',source_note:$('#plan-source').value})});e.target.reset();await refreshPlanning();}catch(err){$('#plan-status').textContent=err.message;}});
 const start09=start;start=async function(){await start09();if(user)await refreshPlanning()};
 const refreshFinance09=refreshFinance;refreshFinance=async function(){await refreshFinance09();await refreshPlanning()};
