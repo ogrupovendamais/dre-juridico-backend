@@ -2787,6 +2787,10 @@ function openQuickSubModal(natureId, targetSelectId) {
 }
 
 async function saveQuickSubcategory(natureId, name, targetSelectId) {
+  const msgEl = $('#quick-sub-msg');
+  if (msgEl) msgEl.textContent = '';
+  const submitBtn = $('#quick-sub-form button[type="submit"]');
+  if (submitBtn) submitBtn.disabled = true;
   try {
     const res = await api(`/operation-natures/${encodeURIComponent(natureId)}/subcategories`, {
       method: 'POST',
@@ -2797,13 +2801,17 @@ async function saveQuickSubcategory(natureId, name, targetSelectId) {
       const selectEl = $(targetSelectId);
       if (selectEl) {
         updateSubcategoriesSelect(natureId, selectEl, res.id);
-        selectEl.value = res.id;
+        if (res && res.id) selectEl.value = res.id;
       }
     }
     const modal = $('#quick-sub-modal');
     if (modal && modal.open) modal.close();
+    if (typeof showToast === 'function') showToast(`Subcategoria "${name}" cadastrada e selecionada.`, 'success');
   } catch (err) {
-    alert('Erro ao salvar subcategoria: ' + err.message);
+    if (msgEl) msgEl.textContent = err.message;
+    else if (typeof showToast === 'function') showToast('Erro ao salvar subcategoria: ' + err.message, 'error');
+  } finally {
+    if (submitBtn) submitBtn.disabled = false;
   }
 }
 
@@ -2821,20 +2829,24 @@ $('#quick-sub-form')?.addEventListener('submit', async ev => {
 $('#btn-quick-sub-entry')?.addEventListener('click', () => {
   const natureId = $('#f-nature')?.value;
   if (!natureId) {
-    alert('Por favor, selecione primeiro a Classificação (Natureza) para vincular a nova subcategoria.');
+    if (typeof showToast === 'function') showToast('Selecione primeiro a Natureza (Classificação DRE) para vincular a subcategoria.', 'warning');
     $('#f-nature')?.focus();
     return;
   }
+  const msgEl = $('#quick-sub-msg');
+  if (msgEl) msgEl.textContent = '';
   openQuickSubModal(natureId, '#f-subcategory');
 });
 
 $('#btn-quick-sub-bill')?.addEventListener('click', () => {
   const natureId = $('#bill-nature')?.value;
   if (!natureId) {
-    alert('Por favor, selecione primeiro a Classificação (Natureza) para vincular a nova subcategoria.');
+    if (typeof showToast === 'function') showToast('Selecione primeiro a Natureza (Classificação DRE) para vincular a subcategoria.', 'warning');
     $('#bill-nature')?.focus();
     return;
   }
+  const msgEl = $('#quick-sub-msg');
+  if (msgEl) msgEl.textContent = '';
   openQuickSubModal(natureId, '#bill-subcategory');
 });
 
@@ -2929,6 +2941,8 @@ function renderAreasSelect(selectedToKeep) {
 function openQuickAreaModal() {
   const inputEl = $('#quick-area-input');
   if (inputEl) inputEl.value = '';
+  const msgEl = $('#quick-area-msg');
+  if (msgEl) msgEl.textContent = '';
   const modal = $('#quick-area-modal');
   if (modal && typeof modal.showModal === 'function') {
     modal.showModal();
@@ -2942,6 +2956,10 @@ function openQuickAreaModal() {
 }
 
 async function saveQuickArea(name) {
+  const msgEl = $('#quick-area-msg');
+  if (msgEl) msgEl.textContent = '';
+  const submitBtn = $('#quick-area-form button[type="submit"]');
+  if (submitBtn) submitBtn.disabled = true;
   try {
     await api('/areas', {
       method: 'POST',
@@ -2950,8 +2968,12 @@ async function saveQuickArea(name) {
     await loadAreas(name);
     const modal = $('#quick-area-modal');
     if (modal && modal.open) modal.close();
+    if (typeof showToast === 'function') showToast(`Área jurídica "${name}" cadastrada e selecionada.`, 'success');
   } catch (err) {
-    alert('Erro ao salvar área: ' + err.message);
+    if (msgEl) msgEl.textContent = err.message;
+    else if (typeof showToast === 'function') showToast('Erro ao salvar área: ' + err.message, 'error');
+  } finally {
+    if (submitBtn) submitBtn.disabled = false;
   }
 }
 
@@ -5238,6 +5260,8 @@ function openQuickNatureModal(targetSelectId = '#f-nature') {
 async function saveQuickNature(group_id, operation_type, code, name, description, targetSelectId) {
   const msgEl = $('#quick-nature-msg');
   if (msgEl) msgEl.textContent = '';
+  const submitBtn = $('#quick-nature-form button[type="submit"]');
+  if (submitBtn) submitBtn.disabled = true;
   try {
     const payload = {
       group_id,
@@ -5250,6 +5274,9 @@ async function saveQuickNature(group_id, operation_type, code, name, description
     if (!payload.name) throw new Error('Nome da natureza é obrigatório.');
 
     const res = await api('/operation-natures', { method: 'POST', body: JSON.stringify(payload) });
+    if (targetSelectId === '#f-nature' && $('#f-tipo') && $('#f-tipo').value !== payload.operation_type) {
+      $('#f-tipo').value = payload.operation_type;
+    }
     await refreshNatures();
 
     // Selecionar a nova natureza no select de destino
@@ -5263,9 +5290,12 @@ async function saveQuickNature(group_id, operation_type, code, name, description
     if (modal && typeof modal.close === 'function') {
       modal.close();
     }
+    if (typeof showToast === 'function') showToast(`Natureza "${payload.code} · ${payload.name}" cadastrada e selecionada.`, 'success');
   } catch (err) {
     if (msgEl) msgEl.textContent = err.message;
-    else alert('Erro ao cadastrar natureza: ' + err.message);
+    else if (typeof showToast === 'function') showToast('Erro ao cadastrar natureza: ' + err.message, 'error');
+  } finally {
+    if (submitBtn) submitBtn.disabled = false;
   }
 }
 

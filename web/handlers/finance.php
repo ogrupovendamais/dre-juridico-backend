@@ -166,12 +166,53 @@ function dre_handle_catalog_static_routes($ep_clean, $web_root) {
 
     if ($ep_clean === 'operation-natures') {
         $nat_file = $web_root . '/operation_natures.json';
-        if (file_exists($nat_file)) {
-            header('Content-Type: application/json; charset=utf-8');
-            readfile($nat_file);
-            exit;
+        $nats = file_exists($nat_file) ? (json_decode(@file_get_contents($nat_file), true) ?: []) : [];
+
+        if ($method === 'POST') {
+            $input = $get_request_json();
+            $group_id = strtoupper(trim((string)($input['group_id'] ?? '')));
+            $op_type = strtolower(trim((string)($input['operation_type'] ?? '')));
+            $code = trim((string)($input['code'] ?? ''));
+            $name = trim((string)($input['name'] ?? ''));
+            $desc = trim((string)($input['description'] ?? ''));
+
+            if ($group_id === '' || $op_type === '' || $code === '' || $name === '') {
+                json_response(['error' => 'Preencha Grupo DRE, Tipo de Operação, Código e Nome da natureza.'], 400);
+            }
+            foreach ($nats as $existing) {
+                if (strcasecmp(trim((string)($existing['code'] ?? '')), $code) === 0) {
+                    json_response(['error' => "Já existe uma natureza com o código {$code}."], 409);
+                }
+                if (strcasecmp((string)($existing['group_id'] ?? ''), $group_id) === 0 && strcasecmp(trim((string)($existing['name'] ?? '')), $name) === 0) {
+                    json_response(['error' => "Já existe uma natureza \"{$name}\" neste grupo DRE."], 409);
+                }
+            }
+
+            $new_nat = [
+                'id' => 'NAT_' . strtoupper(substr(bin2hex(random_bytes(4)), 0, 8)),
+                'office_id' => 'OFF_CUSTOM',
+                'group_id' => $group_id,
+                'operation_type' => $op_type,
+                'code' => $code,
+                'name' => $name,
+                'description' => $desc,
+                'is_system_default' => 0,
+                'is_active' => 1,
+                'subcategories' => [],
+                'created_at' => gmdate('c')
+            ];
+            $nats[] = $new_nat;
+            @file_put_contents($nat_file, json_encode($nats, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
+            json_response($new_nat, 201);
         }
-        json_response([]);
+
+        $only_active = isset($_GET['only_active']) ? ($_GET['only_active'] !== 'false' && $_GET['only_active'] !== '0') : false;
+        if ($only_active) {
+            $nats = array_values(array_filter($nats, function ($n) {
+                return !empty($n['is_active']);
+            }));
+        }
+        json_response($nats);
     }
 }
 
@@ -273,7 +314,51 @@ function dre_handle_entries_routes($ep_clean, $method, $get_request_json, $is_pu
 function dre_handle_catalog_mutations($ep_clean, $method, $get_request_json, $web_root) {
     $nat_file = $web_root . '/operation_natures.json';
 
-    if (strpos($ep_clean, 'operation-natures/') === 0 && ($method === 'PUT' || $method === 'POST') && strpos($ep_clean, 'toggle-active') === false) {
+    if (preg_match('#^operation-natures/([^/]+)/subcategories$#', $ep_clean, $m) && $method === 'POST') {
+        $nat_id = urldecode(trim($m[1]));
+        $input = $get_request_json();
+        $sub_name = trim((string)($input['name'] ?? ''));
+        if ($sub_name === '') {
+            json_response(['error' => 'Nome da subcategoria é obrigatório.'], 400);
+        }
+        if (file_exists($nat_file)) {
+            $nats = json_decode(@file_get_contents($nat_file), true) ?: [];
+            $found_nat = false;
+            $new_sub = null;
+            foreach ($nats as &$n) {
+                if (isset($n['id']) && (string)$n['id'] === (string)$nat_id) {
+                    $found_nat = true;
+                    if (empty($n['subcategories']) || !is_array($n['subcategories'])) {
+                        $n['subcategories'] = [];
+                    }
+                    foreach ($n['subcategories'] as $existing_sub) {
+                        if (strcasecmp(trim((string)($existing_sub['name'] ?? '')), $sub_name) === 0) {
+                            json_response(['error' => "A subcategoria \"{$sub_name}\" já existe nesta natureza."], 409);
+                        }
+                    }
+                    $new_sub = [
+                        'id' => 'SUB_' . strtoupper(substr(bin2hex(random_bytes(4)), 0, 8)),
+                        'nature_id' => $nat_id,
+                        'office_id' => 'OFF_CUSTOM',
+                        'name' => $sub_name,
+                        'is_system_default' => 0,
+                        'created_at' => gmdate('c')
+                    ];
+                    $n['subcategories'][] = $new_sub;
+                    break;
+                }
+            }
+            unset($n);
+            if (!$found_nat) {
+                json_response(['error' => 'Natureza pai não encontrada.'], 404);
+            }
+            @file_put_contents($nat_file, json_encode($nats, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
+            json_response($new_sub, 201);
+        }
+        json_response(['error' => 'Catálogo de naturezas não encontrado.'], 404);
+    }
+
+    if (strpos($ep_clean, 'operation-natures/') === 0 && ($method === 'PUT' || $method === 'POST') && strpos($ep_clean, 'toggle-active') === false && strpos($ep_clean, '/subcategories') === false) {
         $nat_id = trim(substr($ep_clean, strlen('operation-natures/')));
         $input = $get_request_json();
         if (file_exists($nat_file)) {

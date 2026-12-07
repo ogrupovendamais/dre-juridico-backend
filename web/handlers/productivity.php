@@ -74,22 +74,6 @@ function dre_dispatch_productivity_crud(array $ctx) {
     // /api/areas
     if ($ep_clean === 'areas') {
         $custom_areas = dre_collection_get_all('custom_areas');
-        if ($method === 'POST') {
-            $input = $get_request_json();
-            $name = trim($input['name'] ?? '');
-            if (!empty($name)) {
-                $exists = false;
-                foreach ($custom_areas as $ca) {
-                    if (strcasecmp($ca['name'], $name) === 0) { $exists = true; break; }
-                }
-                if (!$exists) {
-                    $custom_areas[] = ['name' => $name, 'is_custom' => true];
-                    dre_collection_save_all('custom_areas', $custom_areas);
-                }
-            }
-            json_response(['ok' => true, 'name' => $name]);
-        }
-
         $default_areas = [
             ['name' => 'Trabalhista', 'is_custom' => false],
             ['name' => 'Cível', 'is_custom' => false],
@@ -104,6 +88,24 @@ function dre_dispatch_productivity_crud(array $ctx) {
             ['name' => 'Trabalhista Patronal', 'is_custom' => false],
             ['name' => 'Outros', 'is_custom' => false]
         ];
+
+        if ($method === 'POST') {
+            $input = $get_request_json();
+            $name = trim((string)($input['name'] ?? ''));
+            if ($name === '') {
+                json_response(['error' => 'Informe o nome da área jurídica.'], 400);
+            }
+            foreach (array_merge($default_areas, $custom_areas) as $existing) {
+                if (strcasecmp(trim((string)($existing['name'] ?? '')), $name) === 0) {
+                    json_response(['error' => "A área jurídica \"{$name}\" já existe no catálogo."], 409);
+                }
+            }
+            $new_area = ['name' => $name, 'is_custom' => true];
+            $custom_areas[] = $new_area;
+            dre_collection_save_all('custom_areas', $custom_areas);
+            json_response(['ok' => true, 'name' => $name, 'is_custom' => true], 201);
+        }
+
         json_response(array_merge($default_areas, $custom_areas));
     }
 
