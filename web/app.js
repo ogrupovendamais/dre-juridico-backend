@@ -3589,6 +3589,8 @@ function renderSubcategoriesTable() {
   const q = ($('#subcategories-search')?.value || '').trim().toLowerCase();
   let allSubs = [];
   (operationNatures || []).forEach(n => {
+    const grpObj = (dreGroups || []).find(g => g.id === n.group_id || g.code === n.group_code);
+    const resolvedGroupName = n.group_name || grpObj?.name || n.group_code || '';
     (n.subcategories || []).forEach(s => {
       allSubs.push({
         id: s.id,
@@ -3598,7 +3600,7 @@ function renderSubcategoriesTable() {
         nature_code: n.code,
         nature_name: n.name,
         group_id: n.group_id,
-        group_name: n.group_name || n.group_code
+        group_name: resolvedGroupName
       });
     });
   });
@@ -3628,13 +3630,17 @@ function renderSubcategoriesTable() {
       : '<span class="badge-origem badge-origem-custom"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg> Escritório</span>';
 
     const actionBtn = !s.is_system_default
-      ? `<button type="button" class="btn secondary" data-edit-sub="${esc(s.id)}" data-sub-name="${esc(s.name)}" data-nature-id="${esc(s.nature_id)}" style="padding:4px 10px;font-size:11.5px;border-radius:6px;font-weight:700;" title="Editar subcategoria">✏️ Editar</button>`
+      ? `<div style="display:inline-flex;gap:6px;align-items:center;justify-content:center;flex-wrap:nowrap;">
+          <button type="button" class="btn-action edit" data-edit-sub="${esc(s.id)}" data-sub-name="${esc(s.name)}" data-nature-id="${esc(s.nature_id)}" title="Editar subcategoria" aria-label="Editar subcategoria ${esc(s.name)}" style="padding:4px 10px;font-size:11.5px;border-radius:6px;font-weight:700;cursor:pointer;"><span>✏️</span> Editar</button>
+          <button type="button" class="btn-action delete" data-del-sub="${esc(s.id)}" data-sub-name="${esc(s.name)}" title="Excluir subcategoria" aria-label="Excluir subcategoria ${esc(s.name)}" style="padding:4px 10px;font-size:11.5px;border-radius:6px;font-weight:700;cursor:pointer;"><span>🗑️</span> Excluir</button>
+        </div>`
       : '<span class="muted" style="font-size:11.5px;font-weight:600;opacity:0.75;">Fixa</span>';
 
+    const groupText = s.group_name ? `${esc(s.group_id)} - ${esc(s.group_name)}` : esc(s.group_id || '');
     return `<tr>
       <td><strong>${esc(s.name)}</strong></td>
       <td><span style="font-family:monospace;font-weight:700;color:var(--brand-navy,#010E38);">${esc(s.nature_code)}</span> · ${esc(s.nature_name)}</td>
-      <td><span class="muted" style="font-size:12px;">${esc(s.group_id)} - ${esc(s.group_name)}</span></td>
+      <td><span class="muted" style="font-size:12px;">${groupText}</span></td>
       <td style="text-align:center;">${originBadge}</td>
       <td style="text-align:center;">${actionBtn}</td>
     </tr>`;
