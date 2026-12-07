@@ -19,9 +19,46 @@
     return false;
   }
 
-  function calculateDREFromEntries(entriesList, targetMonth, contractsList = [], isPurgedOverride) {
+  function buildNaturesIndex(naturesList) {
+    const src = Array.isArray(naturesList) && naturesList.length
+      ? naturesList
+      : (typeof globalThis !== 'undefined' && Array.isArray(globalThis.operationNatures) ? globalThis.operationNatures : []);
+    const natureById = new Map();
+    const subById = new Map();
+    for (const nat of src) {
+      if (!nat || !nat.id) continue;
+      natureById.set(String(nat.id), nat);
+      if (Array.isArray(nat.subcategories)) {
+        for (const sub of nat.subcategories) {
+          if (sub && sub.id) subById.set(String(sub.id), sub);
+        }
+      }
+    }
+    return { natureById, subById };
+  }
+
+  function resolveEntryDreGroup(e, naturesIndex) {
+    const nat = e && e.nature_id ? naturesIndex.natureById.get(String(e.nature_id)) : null;
+    if (nat && nat.group_id) {
+      const g = String(nat.group_id).trim().toUpperCase();
+      if (g === 'G11') return { group: 'G99', fromNature: true, nature: nat };
+      return { group: g, fromNature: true, nature: nat };
+    }
+    const t = (e.tipo || '').toLowerCase();
+    const d = (e.descricao || '').toLowerCase();
+    const n = (e.nature_id || '').toLowerCase();
+    if (t === 'receita') return { group: 'G01', fromNature: false, nature: null };
+    if (t === 'deducao') return { group: 'G02', fromNature: false, nature: null };
+    if (t === 'custo') return { group: 'G03', fromNature: false, nature: null };
+    if (t === 'patrimonial') return { group: 'G99', fromNature: false, nature: null };
+    if (t === 'despesa') return { group: classifyExpenseGroup(d, n), fromNature: false, nature: null };
+    return { group: 'G05', fromNature: false, nature: null };
+  }
+
+  function calculateDREFromEntries(entriesList, targetMonth, contractsList = [], isPurgedOverride, naturesList = []) {
     const isPurged = isDreBasePurged(isPurgedOverride);
     const list = isPurged ? [] : (Array.isArray(entriesList) ? entriesList : []);
+    const naturesIndex = buildNaturesIndex(naturesList);
 
     const filtered = targetMonth
       ? list.filter(e => e.data && e.data.startsWith(targetMonth))
@@ -39,35 +76,89 @@
     let tribLucro = 0;
     let patrimonialTotal = 0;
     const patrimoniaisItens = [];
+    const patByNature = new Map();
+    const areaMap = new Map();
 
     for (const e of filtered) {
       const v = Number(e.valor) || 0;
       const t = (e.tipo || '').toLowerCase();
-      const d = (e.descricao || '').toLowerCase();
-      const n = (e.nature_id || '').toLowerCase();
+      const { group: grp, nature: nat } = resolveEntryDreGroup(e, naturesIndex);
+      const areaName = (e.area && String(e.area).trim()) ? String(e.area).trim() : 'Geral';
+      if (!areaMap.has(areaName)) {
+        areaMap.set(areaName, { area: areaName, receita: 0, deducao: 0, custo: 0, despesa: 0, financeiro: 0, tributos: 0, patrimonial: 0, qtd: 0 });
+      }
+      const aRow = areaMap.get(areaName);
+      aRow.qtd += 1;
 
-      if (t === 'receita') {
+      if (grp === 'G01') {
         recBruta += v;
-      } else if (t === 'deducao') {
+        aRow.receita += v;
+      } else if (grp === 'G02') {
         deducoes += v;
-      } else if (t === 'custo') {
+        aRow.deducao += v;
+      } else if (grp === 'G03') {
         custos += v;
-      } else if (t === 'despesa') {
-        const cls = classifyExpenseGroup(d, n);
-        if (cls === 'G07') {
-          despTecnologia += v;
-        } else if (cls === 'G04') {
-          despPessoal += v;
-        } else if (cls === 'G06') {
-          despComercial += v;
+        aRow.custo += v;
+      } else if (grp === 'G04') {
+        despPessoal += v;
+        aRow.despesa += v;
+      } else if (grp === 'G05') {
+        despAdmin += v;
+        aRow.despesa += v;
+      } else if (grp === 'G06') {
+        despComercial += v;
+        aRow.despesa += v;
+      } else if (grp === 'G07') {
+        despTecnologia += v;
+        aRow.despesa += v;
+      } else if (grp === 'G08') {
+        if (t === 'receita') {
+          despOutras -= v;
+          aRow.receita += v;
         } else {
-          despAdmin += v;
+          despOutras += v;
+          aRow.despesa += v;
         }
-      } else if (t === 'patrimonial') {
+      } else if (grp === 'G09') {
+        if (t === 'receita') {
+          resFinanceiro += v;
+          aRow.financeiro += v;
+        } else {
+          resFinanceiro -= v;
+          aRow.financeiro -= v;
+        }
+      } else if (grp === 'G10') {
+        tribLucro += v;
+        aRow.tributos += v;
+      } else if (grp === 'G99') {
         patrimonialTotal += v;
+        aRow.patrimonial += v;
         patrimoniaisItens.push(e);
+        const natKey = nat ? nat.id : (e.nature_id || 'G99');
+        if (!patByNature.has(natKey)) {
+          patByNature.set(natKey, {
+            grupo: 'G99',
+            nature_code: nat?.code || 'G99',
+            nature_name: nat?.name || 'Operação Patrimonial / Transitória',
+            nome: nat?.name || 'Distribuição / Movimentação Patrimonial',
+            total_reais: 0,
+            qtd_lancamentos: 0,
+            itens: []
+          });
+        }
+        const pGrp = patByNature.get(natKey);
+        pGrp.total_reais += v;
+        pGrp.qtd_lancamentos += 1;
+        pGrp.itens.push(e);
       }
     }
+
+    const resultadoPorArea = Array.from(areaMap.values()).map(r => {
+      const recLiqArea = Math.max(0, r.receita - r.deducao);
+      const resArea = recLiqArea - r.custo - r.despesa + r.financeiro - r.tributos;
+      const margemArea = recLiqArea > 0 ? Number(((resArea / recLiqArea) * 100).toFixed(1)) : 0;
+      return { ...r, receita_liquida: recLiqArea, resultado: resArea, margem_pct: margemArea };
+    }).sort((a, b) => Math.abs(b.resultado) - Math.abs(a.resultado) || b.receita - a.receita);
 
     const recLiquida = Math.max(0, recBruta - deducoes);
     const resBruto = recLiquida - custos;
@@ -161,19 +252,20 @@
           status_class: totalContr > 0 ? 'success' : 'neutral'
         }
       },
+      resultado_por_area: resultadoPorArea,
       operacoes_nao_dre_patrimoniais: {
         total: patrimonialTotal,
-        status: patrimonialTotal > 0 ? 'Distribuição aos sócios e sócias da banca (regra CPC / CFOAB)' : 'Nenhuma movimentação patrimonial no período',
+        status: patrimonialTotal > 0 ? 'Movimentações patrimoniais e transitórias (regra CPC / CFOAB)' : 'Nenhuma movimentação patrimonial no período',
         aviso: 'Movimentações patrimoniais não transitam pelo resultado operacional (DRE).',
-        detalhes: [
-          {
-            grupo: 'G11',
-            nome: 'Distribuição Proporcional de Resultados aos Sócios',
-            total_reais: patrimonialTotal,
-            qtd_lancamentos: patrimoniaisItens.length,
-            itens: patrimoniaisItens
-          }
-        ]
+        detalhes: patByNature.size > 0
+          ? Array.from(patByNature.values())
+          : [{
+              grupo: 'G11',
+              nome: 'Distribuição Proporcional de Resultados aos Sócios',
+              total_reais: patrimonialTotal,
+              qtd_lancamentos: patrimoniaisItens.length,
+              itens: patrimoniaisItens
+            }]
       }
     };
   }
@@ -191,13 +283,20 @@
     return 'G05';
   }
 
-  function filterEntriesForDreGroup(entriesList, targetGroups, targetMonth) {
+  function filterEntriesForDreGroup(entriesList, targetGroups, targetMonth, naturesList = []) {
     const grps = (targetGroups || '').split(',').map(s => s.trim().toUpperCase());
+    const hasPatGroup = grps.includes('G11') || grps.includes('G99') || grps.includes('PATRIMONIAL');
+    const naturesIndex = buildNaturesIndex(naturesList);
+
     return (entriesList || []).filter(e => {
       if (targetMonth && (!e.data || !e.data.startsWith(targetMonth))) return false;
       const t = (e.tipo || '').toLowerCase();
-      const d = (e.descricao || '').toLowerCase();
-      const n = (e.nature_id || '').toLowerCase();
+      const resolved = resolveEntryDreGroup(e, naturesIndex);
+
+      if (resolved.fromNature) {
+        if (resolved.group === 'G99') return hasPatGroup;
+        return grps.includes(resolved.group);
+      }
 
       if (grps.includes('G01') && t === 'receita') return true;
       if (grps.includes('G02') && t === 'deducao') return true;
@@ -205,22 +304,28 @@
       if (grps.includes('G03') && t === 'custo') return true;
       if (t === 'despesa') {
         if (grps.includes('G08')) return true;
-        const expGrp = classifyExpenseGroup(d, n);
-        if (grps.includes(expGrp)) return true;
+        if (grps.includes(resolved.group)) return true;
       }
-      if ((grps.includes('G11') || grps.includes('PATRIMONIAL')) && t === 'patrimonial') return true;
+      if (hasPatGroup && t === 'patrimonial') return true;
       return false;
-    }).map(e => ({
-      id: e.id,
-      date: e.data,
-      description: e.descricao,
-      amount: Number(e.valor) || 0,
-      operation_type: (e.tipo || 'receita').toUpperCase(),
-      nature_name: e.nature_id || 'Geral',
-      nature_code: targetGroups,
-      area: e.area || 'Jurídico',
-      customer_name: e.customer_name || ''
-    }));
+    }).map(e => {
+      const nat = e.nature_id ? naturesIndex.natureById.get(String(e.nature_id)) : null;
+      const sub = e.subcategory_id ? naturesIndex.subById.get(String(e.subcategory_id)) : null;
+      return {
+        id: e.id,
+        source: 'entry',
+        date: e.data,
+        description: e.descricao,
+        amount: Number(e.valor) || 0,
+        operation_type: (e.tipo || 'receita').toUpperCase(),
+        nature_name: nat ? nat.name : (e.nature_id || 'Geral'),
+        nature_code: nat?.code || targetGroups,
+        subcategory_id: e.subcategory_id || null,
+        subcategory_name: sub ? sub.name : '',
+        area: e.area || 'Geral',
+        customer_name: e.customer_name || ''
+      };
+    });
   }
 
   return {

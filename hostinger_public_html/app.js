@@ -281,6 +281,9 @@ async function refresh(){
     const remoteEntries = await api('/entries');
     if (Array.isArray(remoteEntries)) {
       entries = remoteEntries.filter(e => e && !deletedIds.has(String(e.id)));
+      if (entries.length > 0) {
+        try { localStorage.removeItem('dre_base_purged_flag'); } catch(_) {}
+      }
     } else {
       entries = [];
     }
@@ -482,7 +485,7 @@ $('#r-user-audit')?.addEventListener('click',()=>{goto('auditoria-logs');});
 $('#r-user-security')?.addEventListener('click',()=>{goto('seguranca-conta');});
 $('#mobile-security-btn')?.addEventListener('click',()=>{goto('seguranca-conta');});
 $('#r-gov-audit')?.addEventListener('click',()=>{goto('auditoria-logs');});
-$('#entry-form')?.addEventListener('submit',async ev=>{ev.preventDefault();if(!canWrite())return;const valor=Number($('#f-valor').value);if(!(valor>0&&Number.isFinite(valor)))return;try{await api('/entries',{method:'POST',body:JSON.stringify({data:$('#f-data').value,descricao:$('#f-descricao').value.trim(),tipo:$('#f-tipo').value,area:($('#f-area')?.value||'Geral'),valor:valor.toFixed(2),nature_id:$('#f-nature')?.value||null,subcategory_id:$('#f-subcategory')?.value||null})});ev.target.reset();if($('#f-data'))$('#f-data').value=localIsoDate();if(typeof renderAreasSelect==='function')renderAreasSelect();populateNatureSelects();updateSubcategoriesSelect($('#f-nature')?.value,$('#f-subcategory'));$('#msg').innerHTML='Lançamento salvo com sucesso no servidor! <a href="javascript:void(0)" data-goto="movimentacoes" style="color:var(--brand-gold,#EBB52C);font-weight:700;text-decoration:underline;margin-left:8px;">Ver em Movimentações Registradas 📋</a>';await refresh()}catch(err){$('#msg').textContent=err.message}});
+$('#entry-form')?.addEventListener('submit',async ev=>{ev.preventDefault();if(!canWrite())return;const valor=Number($('#f-valor').value);if(!(valor>0&&Number.isFinite(valor)))return;try{await api('/entries',{method:'POST',body:JSON.stringify({data:$('#f-data').value,descricao:$('#f-descricao').value.trim(),tipo:$('#f-tipo').value,area:($('#f-area')?.value||'Geral'),valor:valor.toFixed(2),nature_id:$('#f-nature')?.value||null,subcategory_id:$('#f-subcategory')?.value||null})});try{localStorage.removeItem('dre_base_purged_flag');}catch(_){}ev.target.reset();if($('#f-data'))$('#f-data').value=localIsoDate();if(typeof renderAreasSelect==='function')renderAreasSelect();populateNatureSelects();updateSubcategoriesSelect($('#f-nature')?.value,$('#f-subcategory'));$('#msg').innerHTML='Lançamento salvo com sucesso e integrado à DRE! <a href="javascript:void(0)" data-goto="dre" style="color:var(--brand-gold,#EBB52C);font-weight:700;text-decoration:underline;margin-left:8px;">Ver na DRE 📊</a> <a href="javascript:void(0)" data-goto="movimentacoes" style="color:#0369a1;font-weight:700;text-decoration:underline;margin-left:8px;">Movimentações 📋</a>';await refresh()}catch(err){$('#msg').textContent=err.message}});
 $('#reset')?.remove();$('#export')?.addEventListener('click', exportEntriesJSON);
 $('#login-form')?.addEventListener('submit', async ev => {
   ev.preventDefault();
@@ -3671,11 +3674,13 @@ $('#area-page-form')?.addEventListener('submit', async ev => {
 // Módulo de Inteligência e Sincronização DRE (CPC 00 / OAB)
 // ==========================================
 function calculateDREFromEntries(entriesList, targetMonth, contractsList = []) {
-  return window.DRE_DreUtils.calculateDREFromEntries(entriesList, targetMonth, contractsList);
+  const nats = (typeof operationNatures !== 'undefined' && Array.isArray(operationNatures)) ? operationNatures : [];
+  return window.DRE_DreUtils.calculateDREFromEntries(entriesList, targetMonth, contractsList, undefined, nats);
 }
 
 function filterEntriesForDreGroup(entriesList, targetGroups, targetMonth) {
-  return window.DRE_DreUtils.filterEntriesForDreGroup(entriesList, targetGroups, targetMonth);
+  const nats = (typeof operationNatures !== 'undefined' && Array.isArray(operationNatures)) ? operationNatures : [];
+  return window.DRE_DreUtils.filterEntriesForDreGroup(entriesList, targetGroups, targetMonth, nats);
 }
 
 async function refreshCompleteDRE() {
@@ -3690,16 +3695,29 @@ async function refreshCompleteDRE() {
     let res = null;
     try {
       const remoteRes = await api(url);
-      if (remoteRes && remoteRes.dre && (Number(remoteRes.dre.receita_bruta) > 0 || (Array.isArray(entries) && entries.length === 0))) {
-        res = remoteRes;
+      if (remoteRes && remoteRes.dre) {
+        const d = remoteRes.dre;
+        const patTot = Number(remoteRes.operacoes_nao_dre_patrimoniais?.total || 0);
+        const hasRemoteActivity = (
+          Math.abs(Number(d.receita_bruta || 0)) > 0 ||
+          Math.abs(Number(d.deducoes_receita || 0)) > 0 ||
+          Math.abs(Number(d.custos_servicos || 0)) > 0 ||
+          Math.abs(Number(d.despesas_operacionais?.total || 0)) > 0 ||
+          Math.abs(Number(d.resultado_financeiro || 0)) > 0 ||
+          Math.abs(Number(d.tributos_sobre_lucro || 0)) > 0 ||
+          Math.abs(patTot) > 0
+        );
+        if (hasRemoteActivity || (Array.isArray(entries) && entries.length === 0)) {
+          res = remoteRes;
+        }
       }
     } catch (err) {
       console.warn('API /dre/complete em repouso ou indisponível, sincronizando localmente via entries:', err);
     }
-    if (!res || !res.dre || (Number(res.dre.receita_bruta) === 0 && Array.isArray(entries) && entries.length > 0)) {
+    if (!res || !res.dre) {
       res = calculateDREFromEntries(entries, month, contracts);
     }
-    if (localStorage.getItem('dre_base_purged_flag') === 'true') {
+    if (localStorage.getItem('dre_base_purged_flag') === 'true' && (!Array.isArray(entries) || entries.length === 0)) {
       res = calculateDREFromEntries([], month, []);
     }
     container.innerHTML = window.DRE_DreView.buildCompleteDreHtml(res, contracts, month, user?.office || 'Escritório de Advocacia', { esc, money });

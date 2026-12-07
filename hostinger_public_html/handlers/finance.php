@@ -47,10 +47,50 @@ function dre_finance_compute_entries_totals() {
 }
 
 function dre_finance_classify_expense($desc) {
-    if (strpos($desc, 'folha') !== false || strpos($desc, 'pessoal') !== false || strpos($desc, 'equipe') !== false) return 'G04';
+    if (strpos($desc, 'folha') !== false || strpos($desc, 'pessoal') !== false || strpos($desc, 'equipe') !== false || strpos($desc, 'salário') !== false || strpos($desc, 'pró-labore') !== false) return 'G04';
     if (strpos($desc, 'software') !== false || strpos($desc, 'sistema') !== false || strpos($desc, 'tecnologia') !== false) return 'G07';
-    if (strpos($desc, 'marketing') !== false || strpos($desc, 'mkt') !== false || strpos($desc, 'comercial') !== false || strpos($desc, 'ads') !== false) return 'G06';
+    if (strpos($desc, 'marketing') !== false || strpos($desc, 'mkt') !== false || strpos($desc, 'comercial') !== false || strpos($desc, 'ads') !== false || strpos($desc, 'oab') !== false) return 'G06';
     return 'G05';
+}
+
+function dre_finance_load_natures_index() {
+    $nat_file = dirname(__DIR__) . '/operation_natures.json';
+    $natures_by_id = [];
+    $subs_by_id = [];
+    if (file_exists($nat_file)) {
+        $nats = json_decode(@file_get_contents($nat_file), true);
+        if (is_array($nats)) {
+            foreach ($nats as $n) {
+                if (empty($n['id'])) continue;
+                $natures_by_id[(string)$n['id']] = $n;
+                if (!empty($n['subcategories']) && is_array($n['subcategories'])) {
+                    foreach ($n['subcategories'] as $sub) {
+                        if (!empty($sub['id'])) {
+                            $subs_by_id[(string)$sub['id']] = $sub;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return ['natures' => $natures_by_id, 'subs' => $subs_by_id];
+}
+
+function dre_finance_resolve_group($e, $natures_by_id) {
+    $nid = (string)($e['nature_id'] ?? '');
+    if ($nid !== '' && isset($natures_by_id[$nid]) && !empty($natures_by_id[$nid]['group_id'])) {
+        $g = strtoupper(trim((string)$natures_by_id[$nid]['group_id']));
+        if ($g === 'G11') $g = 'G99';
+        return ['group' => $g, 'from_nature' => true, 'nature' => $natures_by_id[$nid]];
+    }
+    $tipo = strtolower((string)($e['tipo'] ?? ''));
+    $desc = strtolower((string)($e['descricao'] ?? ''));
+    if ($tipo === 'receita') return ['group' => 'G01', 'from_nature' => false, 'nature' => null];
+    if ($tipo === 'deducao') return ['group' => 'G02', 'from_nature' => false, 'nature' => null];
+    if ($tipo === 'custo') return ['group' => 'G03', 'from_nature' => false, 'nature' => null];
+    if ($tipo === 'patrimonial') return ['group' => 'G99', 'from_nature' => false, 'nature' => null];
+    if ($tipo === 'despesa') return ['group' => dre_finance_classify_expense($desc), 'from_nature' => false, 'nature' => null];
+    return ['group' => 'G05', 'from_nature' => false, 'nature' => null];
 }
 
 function dre_handle_financial_summary_routes($ep_clean) {
@@ -669,6 +709,8 @@ function dre_handle_dre_routes($ep_clean) {
         $sel_month = !empty($_GET['month']) ? trim($_GET['month']) : '';
         $all_entries = dre_collection_get_all('entries');
         $del_list = dre_collection_get_all('deleted_entries');
+        $idx = dre_finance_load_natures_index();
+        $natures_by_id = $idx['natures'];
 
         $filtered_entries = [];
         foreach ($all_entries as $e) {
@@ -681,32 +723,86 @@ function dre_handle_dre_routes($ep_clean) {
 
         $rec_bruta = 0; $deducoes = 0; $custos = 0;
         $desp_pessoal = 0; $desp_admin = 0; $desp_comercial = 0; $desp_tec = 0; $desp_outras = 0;
-        $patrimonial_total = 0; $patrimoniais_itens = [];
+        $res_financeiro = 0; $trib_lucro = 0;
+        $patrimonial_total = 0; $patrimoniais_itens = []; $pat_by_nature = [];
+        $area_map = [];
 
         foreach ($filtered_entries as $e) {
             $val = floatval($e['valor'] ?? 0);
             $tipo = strtolower((string)($e['tipo'] ?? ''));
-            $desc = strtolower((string)($e['descricao'] ?? ''));
-            if ($tipo === 'receita') $rec_bruta += $val;
-            elseif ($tipo === 'deducao') $deducoes += $val;
-            elseif ($tipo === 'custo') $custos += $val;
-            elseif ($tipo === 'despesa') {
-                $grp = dre_finance_classify_expense($desc);
-                if ($grp === 'G04') $desp_pessoal += $val;
-                elseif ($grp === 'G07') $desp_tec += $val;
-                elseif ($grp === 'G06') $desp_comercial += $val;
-                else $desp_admin += $val;
-            } elseif ($tipo === 'patrimonial') {
+            $resolved = dre_finance_resolve_group($e, $natures_by_id);
+            $grp = $resolved['group'];
+            $nat = $resolved['nature'];
+
+            $area_name = trim((string)($e['area'] ?? ''));
+            if ($area_name === '') $area_name = 'Geral';
+            if (!isset($area_map[$area_name])) {
+                $area_map[$area_name] = [
+                    'area' => $area_name, 'receita' => 0.0, 'deducao' => 0.0, 'custo' => 0.0,
+                    'despesa' => 0.0, 'financeiro' => 0.0, 'tributos' => 0.0, 'patrimonial' => 0.0, 'qtd' => 0
+                ];
+            }
+            $area_map[$area_name]['qtd']++;
+
+            if ($grp === 'G01') { $rec_bruta += $val; $area_map[$area_name]['receita'] += $val; }
+            elseif ($grp === 'G02') { $deducoes += $val; $area_map[$area_name]['deducao'] += $val; }
+            elseif ($grp === 'G03') { $custos += $val; $area_map[$area_name]['custo'] += $val; }
+            elseif ($grp === 'G04') { $desp_pessoal += $val; $area_map[$area_name]['despesa'] += $val; }
+            elseif ($grp === 'G05') { $desp_admin += $val; $area_map[$area_name]['despesa'] += $val; }
+            elseif ($grp === 'G06') { $desp_comercial += $val; $area_map[$area_name]['despesa'] += $val; }
+            elseif ($grp === 'G07') { $desp_tec += $val; $area_map[$area_name]['despesa'] += $val; }
+            elseif ($grp === 'G08') {
+                if ($tipo === 'receita') { $desp_outras -= $val; $area_map[$area_name]['receita'] += $val; }
+                else { $desp_outras += $val; $area_map[$area_name]['despesa'] += $val; }
+            }
+            elseif ($grp === 'G09') {
+                if ($tipo === 'receita') { $res_financeiro += $val; $area_map[$area_name]['financeiro'] += $val; }
+                else { $res_financeiro -= $val; $area_map[$area_name]['financeiro'] -= $val; }
+            }
+            elseif ($grp === 'G10') { $trib_lucro += $val; $area_map[$area_name]['tributos'] += $val; }
+            elseif ($grp === 'G99') {
                 $patrimonial_total += $val;
+                $area_map[$area_name]['patrimonial'] += $val;
                 $patrimoniais_itens[] = $e;
+                $nat_key = $nat ? (string)$nat['id'] : ((string)($e['nature_id'] ?? 'G99'));
+                if (!isset($pat_by_nature[$nat_key])) {
+                    $pat_by_nature[$nat_key] = [
+                        'grupo' => 'G99',
+                        'nature_code' => $nat ? (string)($nat['code'] ?? 'G99') : 'G99',
+                        'nature_name' => $nat ? (string)($nat['name'] ?? 'Operação Patrimonial') : 'Operação Patrimonial / Transitória',
+                        'nome' => $nat ? (string)($nat['name'] ?? 'Operação Patrimonial') : 'Movimentação Patrimonial',
+                        'total_reais' => 0.0,
+                        'qtd_lancamentos' => 0,
+                        'itens' => []
+                    ];
+                }
+                $pat_by_nature[$nat_key]['total_reais'] += $val;
+                $pat_by_nature[$nat_key]['qtd_lancamentos']++;
+                $pat_by_nature[$nat_key]['itens'][] = $e;
             }
         }
+
+        $resultado_por_area = [];
+        foreach ($area_map as $row) {
+            $rec_liq_a = max(0, $row['receita'] - $row['deducao']);
+            $res_a = $rec_liq_a - $row['custo'] - $row['despesa'] + $row['financeiro'] - $row['tributos'];
+            $margem_a = $rec_liq_a > 0 ? round(($res_a / $rec_liq_a) * 100, 1) : 0;
+            $row['receita_liquida'] = $rec_liq_a;
+            $row['resultado'] = $res_a;
+            $row['margem_pct'] = $margem_a;
+            $resultado_por_area[] = $row;
+        }
+        usort($resultado_por_area, function ($a, $b) {
+            $cmp = abs($b['resultado']) <=> abs($a['resultado']);
+            return $cmp !== 0 ? $cmp : ($b['receita'] <=> $a['receita']);
+        });
 
         $rec_liquida = max(0, $rec_bruta - $deducoes);
         $res_bruto = $rec_liquida - $custos;
         $total_desp = $desp_pessoal + $desp_admin + $desp_comercial + $desp_tec + $desp_outras;
         $res_operacional = $res_bruto - $total_desp;
-        $res_liquido = $res_operacional;
+        $lair = $res_operacional + $res_financeiro;
+        $res_liquido = $lair - $trib_lucro;
         $margem_pct = $rec_liquida > 0 ? round(($res_liquido / $rec_liquida) * 100, 1) : 0;
 
         $all_contracts = dre_collection_get_all('contracts');
@@ -732,9 +828,9 @@ function dre_handle_dre_routes($ep_clean) {
                     'tecnologicas' => $desp_tec, 'outras' => $desp_outras, 'total' => $total_desp
                 ],
                 'resultado_operacional_ebit' => $res_operacional,
-                'resultado_financeiro' => 0.0,
-                'resultado_antes_tributos_lair' => $res_operacional,
-                'tributos_sobre_lucro' => 0.0,
+                'resultado_financeiro' => $res_financeiro,
+                'resultado_antes_tributos_lair' => $lair,
+                'tributos_sobre_lucro' => $trib_lucro,
                 'resultado_liquido_exercicio' => $res_liquido,
                 'margem_liquida_pct' => $margem_pct,
                 'cac' => [
@@ -762,11 +858,12 @@ function dre_handle_dre_routes($ep_clean) {
                     'status' => 'Consolidado operacional e comercial', 'status_class' => 'success'
                 ]
             ],
+            'resultado_por_area' => $resultado_por_area,
             'operacoes_nao_dre_patrimoniais' => [
                 'total' => $patrimonial_total,
-                'status' => $patrimonial_total > 0 ? 'Distribuição aos sócios e sócias da banca (regra CPC / CFOAB)' : 'Nenhuma movimentação patrimonial no período',
+                'status' => $patrimonial_total > 0 ? 'Movimentações patrimoniais e transitórias (regra CPC / CFOAB)' : 'Nenhuma movimentação patrimonial no período',
                 'aviso' => 'Movimentações patrimoniais não transitam pelo resultado operacional (DRE).',
-                'detalhes' => [[
+                'detalhes' => !empty($pat_by_nature) ? array_values($pat_by_nature) : [[
                     'grupo' => 'G11',
                     'nome' => 'Distribuição Proporcional de Resultados aos Sócios',
                     'total_reais' => $patrimonial_total,
@@ -781,7 +878,12 @@ function dre_handle_dre_routes($ep_clean) {
         $target_group = trim($_GET['group'] ?? '');
         $sel_month = !empty($_GET['month']) ? trim($_GET['month']) : '';
         $grps = array_map('trim', explode(',', strtoupper($target_group)));
+        $has_pat_group = in_array('G11', $grps) || in_array('G99', $grps) || in_array('PATRIMONIAL', $grps);
         $items_out = [];
+
+        $idx = dre_finance_load_natures_index();
+        $natures_by_id = $idx['natures'];
+        $subs_by_id = $idx['subs'];
 
         $all_entries = dre_collection_get_all('entries');
         $del_list = dre_collection_get_all('deleted_entries');
@@ -791,30 +893,37 @@ function dre_handle_dre_routes($ep_clean) {
             $e_date = (string)($e['data'] ?? '');
             if (!empty($sel_month) && ($e_date === '' || strpos($e_date, $sel_month) !== 0)) continue;
             $tipo = strtolower((string)($e['tipo'] ?? ''));
-            $desc = strtolower((string)($e['descricao'] ?? ''));
+            $resolved = dre_finance_resolve_group($e, $natures_by_id);
+            $grp = $resolved['group'];
+            $nat = $resolved['nature'];
 
             $match = false;
-            if (in_array('G01', $grps) && $tipo === 'receita') $match = true;
-            if (in_array('G02', $grps) && $tipo === 'deducao') $match = true;
-            if (in_array('G01,G02', $grps) && ($tipo === 'receita' || $tipo === 'deducao')) $match = true;
-            if (in_array('G03', $grps) && $tipo === 'custo') $match = true;
-            if ($tipo === 'despesa') {
-                if (in_array('G08', $grps) || in_array(dre_finance_classify_expense($desc), $grps)) {
-                    $match = true;
-                }
+            if ($resolved['from_nature']) {
+                $match = ($grp === 'G99') ? $has_pat_group : in_array($grp, $grps);
+            } else {
+                if (in_array('G01', $grps) && $tipo === 'receita') $match = true;
+                if (in_array('G02', $grps) && $tipo === 'deducao') $match = true;
+                if (in_array('G01,G02', $grps) && ($tipo === 'receita' || $tipo === 'deducao')) $match = true;
+                if (in_array('G03', $grps) && $tipo === 'custo') $match = true;
+                if ($tipo === 'despesa' && (in_array('G08', $grps) || in_array($grp, $grps))) $match = true;
+                if ($has_pat_group && $tipo === 'patrimonial') $match = true;
             }
-            if ((in_array('G11', $grps) || in_array('PATRIMONIAL', $grps)) && $tipo === 'patrimonial') $match = true;
 
             if ($match) {
+                $sub_id = !empty($e['subcategory_id']) ? (string)$e['subcategory_id'] : '';
+                $sub = ($sub_id !== '' && isset($subs_by_id[$sub_id])) ? $subs_by_id[$sub_id] : null;
                 $items_out[] = [
                     'id' => $e['id'] ?? '',
+                    'source' => 'entry',
                     'date' => $e_date,
                     'description' => (string)($e['descricao'] ?? ''),
                     'amount' => floatval($e['valor'] ?? 0),
                     'operation_type' => strtoupper($tipo),
-                    'nature_name' => !empty($e['nature_id']) ? $e['nature_id'] : 'Geral',
-                    'nature_code' => $target_group,
-                    'area' => !empty($e['area']) ? $e['area'] : 'Jurídico',
+                    'nature_name' => $nat ? (string)($nat['name'] ?? 'Geral') : (!empty($e['nature_id']) ? $e['nature_id'] : 'Geral'),
+                    'nature_code' => $nat ? (string)($nat['code'] ?? $target_group) : $target_group,
+                    'subcategory_id' => $sub_id !== '' ? $sub_id : null,
+                    'subcategory_name' => $sub ? (string)($sub['name'] ?? '') : '',
+                    'area' => !empty($e['area']) ? $e['area'] : 'Geral',
                     'customer_name' => !empty($e['customer_name']) ? $e['customer_name'] : ''
                 ];
             }

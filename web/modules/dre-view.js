@@ -158,7 +158,7 @@
             </tr>
             <tr>
               <td style="padding-left:28px;"><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;"><span>· Outras Receitas / Despesas Operacionais (G08)</span>${dreBtn('G08', 'Outras Receitas e Despesas Operacionais (G08)')}</div></td>
-              <td class="num">-${fmt(d.despesas_operacionais.outras)}</td>
+              <td class="num" style="color:${Number(d.despesas_operacionais.outras || 0) < 0 ? '#137333' : 'inherit'};">${Number(d.despesas_operacionais.outras || 0) < 0 ? '+' + fmt(Math.abs(d.despesas_operacionais.outras)) : '-' + fmt(d.despesas_operacionais.outras)}</td>
             </tr>
             <tr class="dre-subtotal-row" style="background:#f1f5f9;">
               <td><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;"><span><strong>(=) RESULTADO OPERACIONAL ANTES DOS EFEITOS FINANCEIROS (EBIT)</strong></span>${dreBtn('G01,G02,G03,G04,G05,G06,G07,G08', 'Resultado Operacional EBIT')}</div></td>
@@ -166,7 +166,7 @@
             </tr>
             <tr>
               <td style="padding-left:28px;"><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;"><span>(+/-) Resultado Financeiro Líquido (Rendimentos - Tarifas/Juros) (G09)</span>${dreBtn('G09', 'Resultado Financeiro Líquido (G09)')}</div></td>
-              <td class="num">-${fmt(d.resultado_financeiro)}</td>
+              <td class="num" style="color:${Number(d.resultado_financeiro || 0) > 0 ? '#137333' : (Number(d.resultado_financeiro || 0) < 0 ? '#c5221f' : 'inherit')};">${Number(d.resultado_financeiro || 0) > 0 ? '+' + fmt(d.resultado_financeiro) : (Number(d.resultado_financeiro || 0) < 0 ? '-' + fmt(Math.abs(d.resultado_financeiro)) : fmt(0))}</td>
             </tr>
             <tr class="dre-subtotal-row">
               <td><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;"><span><strong>(=) RESULTADO ANTES DOS TRIBUTOS SOBRE O LUCRO (LAIR)</strong></span>${dreBtn('G01,G02,G03,G04,G05,G06,G07,G08,G09', 'Resultado Antes dos Tributos (LAIR)')}</div></td>
@@ -362,21 +362,69 @@
       </article>`;
   }
 
+  function buildAreaBreakdownHtml(areas, deps) {
+    if (!Array.isArray(areas) || areas.length === 0) return '';
+    const { esc, fmt } = resolveHelpers(deps);
+    return `
+      <div class="panel" style="margin-top:16px;border:1px solid #dce4ee;background:#ffffff;border-radius:12px;padding:18px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+          <div>
+            <h3 style="margin:0;color:#010E38;font-size:16px;font-weight:800;">Resultado Gerencial por Área de Atuação</h3>
+            <p class="sub" style="margin:3px 0 0 0;font-size:12px;color:#64748b;">Distribuição de receitas, custos, despesas e resultado líquido pelas áreas jurídicas lançadas no período.</p>
+          </div>
+          <span class="pill" style="font-size:11px;font-weight:700;background:#e8eef6;color:#010E38;">${areas.length} área${areas.length === 1 ? '' : 's'}</span>
+        </div>
+        <div class="tablewrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Área de Atuação</th>
+                <th class="num">Qtd.</th>
+                <th class="num">Receitas</th>
+                <th class="num">Custos (G03)</th>
+                <th class="num">Despesas</th>
+                <th class="num">Resultado</th>
+                <th class="num">Margem</th>
+                <th class="num">Patrimonial (Não-DRE)</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${areas.map(a => `
+                <tr>
+                  <td><strong>${esc(a.area || 'Geral')}</strong></td>
+                  <td class="num">${Number(a.qtd || 0)}</td>
+                  <td class="num" style="color:#137333;">${fmt(a.receita)}</td>
+                  <td class="num" style="color:#c5221f;">${fmt(a.custo)}</td>
+                  <td class="num" style="color:#c5221f;">${fmt(a.despesa)}</td>
+                  <td class="num"><strong style="color:${Number(a.resultado || 0) >= 0 ? '#137333' : '#c5221f'};">${fmt(a.resultado)}</strong></td>
+                  <td class="num">${Number(a.margem_pct || 0)}%</td>
+                  <td class="num" style="color:#64748b;">${Number(a.patrimonial || 0) > 0 ? fmt(a.patrimonial) : '—'}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>`;
+  }
+
   function buildNonDreOperationsHtml(p, deps) {
     if (!p || !(Math.abs(p.total || 0) > 0 || (p.detalhes && p.detalhes.length > 0))) return '';
     const { esc, fmt } = resolveHelpers(deps);
     return `
       <div class="panel" style="margin-top:16px;border-left:4px solid #EBB52C;background:#fffdfa;">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
-          <h3 style="margin:0;color:#010E38;">Operações Patrimoniais e Transitórias (Grupo G99 - Fora da DRE)</h3>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <h3 style="margin:0;color:#010E38;">Operações Patrimoniais e Transitórias (Grupo G99 - Fora da DRE)</h3>
+            ${buildDreBtn('G99,G11', 'Operações Patrimoniais e Transitórias (G99)', esc)}
+          </div>
           <span style="font-size:14px;font-weight:bold;">Total: ${fmt(p.total)}</span>
         </div>
         <p class="sub" style="margin:6px 0 10px 0;">${esc(p.aviso)}</p>
         <div class="tablewrap">
           <table>
-            <thead><tr><th>Código</th><th>Operação Não-DRE</th><th class="num">Valor Movimentado</th></tr></thead>
+            <thead><tr><th>Código</th><th>Operação Não-DRE</th><th class="num">Qtd.</th><th class="num">Valor Movimentado</th></tr></thead>
             <tbody>
-              ${(p.detalhes || []).map(x => `<tr><td><strong>${esc(x.nature_code || x.grupo || 'G11')}</strong></td><td>${esc(x.nature_name || x.nome || 'Movimentação Patrimonial')}</td><td class="num"><strong>${fmt(x.total_reais)}</strong></td></tr>`).join('')}
+              ${(p.detalhes || []).map(x => `<tr><td><strong>${esc(x.nature_code || x.grupo || 'G99')}</strong></td><td>${esc(x.nature_name || x.nome || 'Movimentação Patrimonial')}</td><td class="num">${Number(x.qtd_lancamentos || 0)}</td><td class="num"><strong>${fmt(x.total_reais)}</strong></td></tr>`).join('')}
             </tbody>
           </table>
         </div>
@@ -414,6 +462,7 @@
 
     return printHeader
       + buildDreStatementHtml(res, s, deps)
+      + buildAreaBreakdownHtml(res.resultado_por_area, deps)
       + buildCacAccordionHtml(s, deps)
       + buildNonDreOperationsHtml(p, deps)
       + printSignatures;
@@ -422,6 +471,7 @@
   return {
     computeCacSummary,
     buildDreStatementHtml,
+    buildAreaBreakdownHtml,
     buildCacAccordionHtml,
     buildNonDreOperationsHtml,
     buildCompleteDreHtml
