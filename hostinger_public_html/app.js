@@ -436,7 +436,7 @@ function exportEntriesJSON(){
   setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 $('#r-dre-refresh')?.addEventListener('click',()=>$('#dre-complete-refresh')?.click());
-$('#r-dre-print')?.addEventListener('click',()=>$('#dre-print-btn')?.click());
+$('#r-dre-print')?.addEventListener('click',()=>$('#btn-export-dre-pdf')?.click());
 $('#r-dre-save')?.addEventListener('click',()=>$('#dre-save-btn')?.click());
 $('#r-nat-new')?.addEventListener('click',()=>{goto('nova-natureza');updateNatureCodeSuggestion();setTimeout(()=>$('#nat-name')?.focus(),80);});
 $('#r-sub-new')?.addEventListener('click',()=>{goto('subcategorias');setTimeout(()=>$('#sub-name')?.focus(),80);});
@@ -3850,13 +3850,127 @@ $('#dre-save-btn')?.addEventListener('click', () => {
   }
 });
 
-// Handler para Imprimir A4
-$('#dre-print-btn')?.addEventListener('click', () => {
-  goto('dre');
-  setTimeout(() => {
-    window.print();
-  }, 150);
-});
+// Handlers para Exportar DRE em Excel e PDF (Formato A4)
+function exportDreExcel() {
+  const month = $('#dre-complete-month')?.value || '';
+  const monthLabel = month || 'todas';
+  const res = calculateDREFromEntries(entries, month, contracts);
+  const d = res?.dre;
+  if (!d) return;
+
+  const escCsv = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+  const fmtNum = v => Number(v || 0).toFixed(2).replace('.', ',');
+  const officeName = ($('#office-label')?.textContent || user?.office || 'Escritório de Advocacia').trim();
+
+  const rows = [
+    ['DEMONSTRAÇÃO DO RESULTADO DO EXERCÍCIO (DRE - CPC 00 / CFOAB)'].map(escCsv).join(';'),
+    ['Escritório', officeName, 'Competência', monthLabel, 'Emissão', new Date().toLocaleString('pt-BR')].map(escCsv).join(';'),
+    '',
+    ['Grupo / Linha DRE', 'Valor (R$)'].map(escCsv).join(';'),
+    ['(1) Receita Bruta de Serviços Jurídicos (G01)', fmtNum(d.receita_bruta)].map(escCsv).join(';'),
+    ['(-) Deduções da Receita Bruta (G02)', fmtNum(-Math.abs(d.deducoes_receita))].map(escCsv).join(';'),
+    ['(=) Receita Operacional Líquida', fmtNum(d.receita_liquida)].map(escCsv).join(';'),
+    ['(-) Custos dos Serviços Jurídicos (G03)', fmtNum(-Math.abs(d.custos_servicos))].map(escCsv).join(';'),
+    ['(=) Resultado Bruto', fmtNum(d.resultado_bruto)].map(escCsv).join(';'),
+    ['(-) Despesas com Pessoal (G04)', fmtNum(-Math.abs(d.despesas_operacionais.pessoal))].map(escCsv).join(';'),
+    ['(-) Despesas Administrativas e Ocupação (G05)', fmtNum(-Math.abs(d.despesas_operacionais.administrativas))].map(escCsv).join(';'),
+    ['(-) Despesas Comerciais e Marketing OAB (G06)', fmtNum(-Math.abs(d.despesas_operacionais.comerciais_oab))].map(escCsv).join(';'),
+    ['(-) Despesas Tecnológicas e Segurança (G07)', fmtNum(-Math.abs(d.despesas_operacionais.tecnologicas))].map(escCsv).join(';'),
+    ['(+/-) Outras Receitas / Despesas Operacionais (G08)', fmtNum(-Number(d.despesas_operacionais.outras || 0))].map(escCsv).join(';'),
+    ['(=) Resultado Operacional (EBIT)', fmtNum(d.resultado_operacional_ebit)].map(escCsv).join(';'),
+    ['(+/-) Resultado Financeiro Líquido (G09)', fmtNum(d.resultado_financeiro)].map(escCsv).join(';'),
+    ['(=) Resultado Antes dos Tributos (LAIR)', fmtNum(d.resultado_antes_tributos_lair)].map(escCsv).join(';'),
+    ['(-) Provisão IRPJ e CSLL (G10)', fmtNum(-Math.abs(d.tributos_sobre_lucro))].map(escCsv).join(';'),
+    ['(=) Resultado Líquido do Exercício', fmtNum(d.resultado_liquido_exercicio)].map(escCsv).join(';'),
+    ['Margem Líquida (%)', `${Number(d.margem_liquida_pct || 0).toFixed(1).replace('.', ',')}%`].map(escCsv).join(';')
+  ];
+
+  if (Array.isArray(res.resultado_por_area) && res.resultado_por_area.length > 0) {
+    rows.push('', ['RESULTADO GERENCIAL POR ÁREA DE ATUAÇÃO'].map(escCsv).join(';'));
+    rows.push(['Área de Atuação', 'Qtd.', 'Receitas (R$)', 'Custos (R$)', 'Despesas (R$)', 'Resultado (R$)', 'Margem (%)', 'Patrimonial Não-DRE (R$)'].map(escCsv).join(';'));
+    res.resultado_por_area.forEach(a => {
+      rows.push([
+        a.area || 'Geral',
+        String(a.qtd || 0),
+        fmtNum(a.receita),
+        fmtNum(a.custo),
+        fmtNum(a.despesa),
+        fmtNum(a.resultado),
+        `${Number(a.margem_pct || 0).toFixed(1).replace('.', ',')}%`,
+        fmtNum(a.patrimonial)
+      ].map(escCsv).join(';'));
+    });
+  }
+
+  const pat = res.operacoes_nao_dre_patrimoniais;
+  if (pat && Number(pat.total || 0) > 0) {
+    rows.push('', ['OPERAÇÕES PATRIMONIAIS E TRANSITÓRIAS (G99 - FORA DA DRE)'].map(escCsv).join(';'));
+    rows.push(['Código', 'Operação Não-DRE', 'Qtd.', 'Valor (R$)'].map(escCsv).join(';'));
+    (pat.detalhes || []).forEach(x => {
+      rows.push([x.nature_code || x.grupo || 'G99', x.nature_name || x.nome || '', String(x.qtd_lancamentos || 0), fmtNum(x.total_reais)].map(escCsv).join(';'));
+    });
+    rows.push(['TOTAL PATRIMONIAL (NÃO-DRE)', '', '', fmtNum(pat.total)].map(escCsv).join(';'));
+  }
+
+  const blob = new Blob(['\uFEFF' + rows.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `DRE_Demonstrativo_${monthLabel.replace(/[^a-zA-Z0-9_-]/g, '_')}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+}
+
+function exportDrePdfA4() {
+  const container = $('#dre-complete-container');
+  if (!container) return;
+  const monthVal = $('#dre-complete-month')?.value || 'geral';
+  const officeName = ($('#office-label')?.textContent || user?.office || 'Escritório de Advocacia').trim();
+
+  const brandStyles = document.getElementById('brandkit-v23')?.innerHTML || '';
+  const naturesStyles = document.getElementById('natures-v30')?.innerHTML || '';
+  const printStyles = document.getElementById('dre-print-style')?.innerHTML || '';
+
+  const clone = container.cloneNode(true);
+  clone.querySelectorAll('.dre-item-btn, #btn-cac-reset-contracts, .cac-tab-btn').forEach(b => b.remove());
+  clone.querySelectorAll('.cac-pane').forEach(p => { p.classList.remove('collapsed'); p.classList.add('open'); });
+
+  const html = `<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <title>DRE - ${esc(officeName)} - ${esc(monthVal)}</title>
+  <style>
+    @page { size: A4 portrait; margin: 12mm; }
+    ${brandStyles}
+    ${naturesStyles}
+    ${printStyles}
+    body { background: #fff; color: #010E38; font-family: Montserrat, Inter, Arial, sans-serif; margin: 0; padding: 0; font-size: 11px; }
+    .print-header, .print-signatures { display: block !important; }
+    .print-signatures { display: flex !important; justify-content: space-between; gap: 24px; margin-top: 28px; }
+    .cac-accordion-body { display: block !important; }
+    .dre-cascade-table, table { width: 100%; border-collapse: collapse; }
+    .panel { break-inside: avoid; page-break-inside: avoid; }
+  </style>
+</head>
+<body>
+  ${clone.innerHTML}
+  <script>window.onload = function(){ setTimeout(function(){ window.print(); }, 150); };<\/script>
+</body>
+</html>`;
+
+  const w = window.open('', '_blank', 'width=960,height=760');
+  if (!w) {
+    alert('Por favor, permita pop-ups para gerar o relatório DRE em PDF A4.');
+    return;
+  }
+  w.document.open();
+  w.document.write(html);
+  w.document.close();
+}
+
+$('#btn-export-dre-excel')?.addEventListener('click', exportDreExcel);
+$('#btn-export-dre-pdf')?.addEventListener('click', exportDrePdfA4);
 
 const prevRefreshFinanceWithNatures = refreshFinance;
 refreshFinance = async function() {
