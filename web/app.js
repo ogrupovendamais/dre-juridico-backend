@@ -3513,9 +3513,14 @@ $('#nat-code')?.addEventListener('input', validateManualNatureCode);
 // Criação de nova natureza personalizada
 $('#nature-form')?.addEventListener('submit', async ev => {
   ev.preventDefault();
-  if (!canWrite()) return;
+  if (!canWrite()) {
+    if (typeof showToast === 'function') showToast('Seu usuário está em modo somente leitura.', 'warning');
+    return;
+  }
   const msgEl = $('#nature-msg');
-  msgEl.textContent = '';
+  if (msgEl) msgEl.textContent = '';
+  const submitBtn = $('#nature-form button[type="submit"]');
+  if (submitBtn) submitBtn.disabled = true;
   const payload = {
     group_id: $('#nat-group').value,
     operation_type: $('#nat-type').value,
@@ -3526,11 +3531,18 @@ $('#nature-form')?.addEventListener('submit', async ev => {
   try {
     await api('/operation-natures', { method: 'POST', body: JSON.stringify(payload) });
     ev.target.reset();
-    msgEl.textContent = 'Natureza cadastrada com sucesso.';
+    if (typeof syncNatureTypePills === 'function') syncNatureTypePills($('#nat-type')?.value || 'despesa');
+    if (msgEl) {
+      msgEl.innerHTML = `Natureza "<strong>${esc(payload.code)} · ${esc(payload.name)}</strong>" cadastrada com sucesso! <button type="button" class="btn secondary" data-goto="naturezas" style="padding:2px 8px;font-size:11px;margin-left:6px;">Ver Catálogo</button>`;
+    }
+    if (typeof showToast === 'function') showToast(`Natureza "${payload.code} · ${payload.name}" cadastrada.`, 'success');
     await refreshNatures();
     updateNatureCodeSuggestion();
   } catch (err) {
-    msgEl.textContent = err.message;
+    if (msgEl) msgEl.textContent = err.message;
+    if (typeof showToast === 'function') showToast('Erro ao cadastrar natureza: ' + err.message, 'error');
+  } finally {
+    if (submitBtn) submitBtn.disabled = false;
   }
 });
 
@@ -5186,14 +5198,20 @@ document.addEventListener('click', ev => {
 // Sincronizar automaticamente quando o Grupo DRE mudar
 $('#nat-group')?.addEventListener('change', () => {
   const g = $('#nat-group')?.value || '';
-  let autoType = 'despesa';
-  if (g === 'G01') autoType = 'receita';
-  else if (g === 'G03') autoType = 'custo';
-  else if (g === 'G99') autoType = 'patrimonial';
-  else autoType = 'despesa';
-
   const sel = document.getElementById('nat-type');
-  if (sel) {
+  const curType = sel?.value || 'despesa';
+  const comp = (typeof GROUP_COMPATIBLE_TYPES !== 'undefined' && GROUP_COMPATIBLE_TYPES[g]) ? GROUP_COMPATIBLE_TYPES[g] : null;
+  let autoType = curType;
+  if (comp && !comp.includes(curType)) {
+    autoType = comp[0];
+  } else if (!comp) {
+    if (g === 'G01') autoType = 'receita';
+    else if (g === 'G03') autoType = 'custo';
+    else if (g === 'G99') autoType = 'patrimonial';
+    else autoType = 'despesa';
+  }
+
+  if (sel && sel.value !== autoType) {
     sel.value = autoType;
     sel.dispatchEvent(new Event('change', { bubbles: true }));
   }
@@ -5212,7 +5230,7 @@ function updateQuickNatureCodeSuggestion(groupId) {
 
 function openQuickNatureModal(targetSelectId = '#f-nature') {
   if (!canWrite()) {
-    alert('Seu usuário está em modo somente leitura.');
+    if (typeof showToast === 'function') showToast('Seu usuário está em modo somente leitura.', 'warning');
     return;
   }
   activeQuickNatureTargetSelect = targetSelectId;
@@ -5250,7 +5268,7 @@ function openQuickNatureModal(targetSelectId = '#f-nature') {
 
   const modal = $('#quick-nature-modal');
   if (modal && typeof modal.showModal === 'function') {
-    modal.showModal();
+    if (!modal.open) modal.showModal();
     nameInput?.focus();
   } else {
     goto('nova-natureza');
@@ -5299,12 +5317,14 @@ async function saveQuickNature(group_id, operation_type, code, name, description
   }
 }
 
-$('#btn-quick-nature-entry')?.addEventListener('click', () => {
-  openQuickNatureModal('#f-nature');
-});
-
-$('#btn-quick-nature-bill')?.addEventListener('click', () => {
-  openQuickNatureModal('#bill-nature');
+document.addEventListener('click', ev => {
+  if (ev.target.closest('#btn-quick-nature-entry')) {
+    openQuickNatureModal('#f-nature');
+    return;
+  }
+  if (ev.target.closest('#btn-quick-nature-bill')) {
+    openQuickNatureModal('#bill-nature');
+  }
 });
 
 $('#quick-nature-close')?.addEventListener('click', () => $('#quick-nature-modal')?.close());
