@@ -1475,9 +1475,14 @@ async function refreshTimeStudioAdmin(){
        </thead>
        <tbody>
         ${approvals.map(a=>{
+         const stRaw = String(a.status || 'APPROVED').trim().toUpperCase();
+         const st = (stRaw === 'PENDENTE') ? 'PENDING'
+                  : (stRaw === 'APROVADO') ? 'APPROVED'
+                  : (stRaw === 'REJEITADO') ? 'REJECTED'
+                  : (['PENDING', 'APPROVED', 'REJECTED'].includes(stRaw) ? stRaw : 'APPROVED');
          let badge='';
-         if(a.status==='APPROVED') badge='<span class="pill pill-success" style="font-size:10.5px;font-weight:700;">✓ Aprovado</span>';
-         else if(a.status==='REJECTED') badge=`<span class="pill" style="background:#fee2e2;color:#b91c1c;font-size:10.5px;font-weight:700;" title="${esc(a.rejection_reason)}">✕ Rejeitado</span>`;
+         if(st==='APPROVED') badge='<span class="pill pill-success" style="font-size:10.5px;font-weight:700;">✓ Aprovado</span>';
+         else if(st==='REJECTED') badge=`<span class="pill" style="background:#fee2e2;color:#b91c1c;font-size:10.5px;font-weight:700;" title="${esc(a.rejection_reason)}">✕ Rejeitado</span>`;
          else badge='<span class="pill pill-warning" style="font-size:10.5px;font-weight:700;">⏳ Pendente</span>';
 
          return `
@@ -1489,14 +1494,14 @@ async function refreshTimeStudioAdmin(){
            <td style="padding:10px 14px;font-size:12.5px;font-weight:700;text-align:right;color:#d97706;">${esc(fmt(a.cost_cents))}</td>
            <td style="padding:10px 14px;font-size:12px;max-width:240px;line-height:1.3;" class="ts-cell-desc">
             ${esc(a.description||'—')}
-            ${a.status==='REJECTED'&&a.rejection_reason?`<div style="font-size:10.5px;color:#dc2626;margin-top:2px;"><strong>Motivo:</strong> ${esc(a.rejection_reason)}</div>`:''}
+            ${st==='REJECTED'&&a.rejection_reason?`<div style="font-size:10.5px;color:#dc2626;margin-top:2px;"><strong>Motivo:</strong> ${esc(a.rejection_reason)}</div>`:''}
            </td>
            <td style="padding:10px 14px;text-align:center;">${badge}</td>
            <td style="padding:10px 14px;text-align:center;white-space:nowrap;">
-            ${a.status==='PENDING'?`
+            ${st==='PENDING'?`
              <button type="button" class="btn" data-ts-approve="${esc(a.id)}" style="padding:4px 10px;font-size:11px;min-height:28px;background:#16a34a;color:#fff;font-weight:700;border-radius:6px;cursor:pointer;">Aprovar ✓</button>
              <button type="button" class="btn secondary" data-ts-reject="${esc(a.id)}" style="padding:4px 10px;font-size:11px;min-height:28px;color:#dc2626;border-color:#fca5a5;border-radius:6px;cursor:pointer;margin-left:4px;">Rejeitar ✕</button>
-            `:(a.status==='REJECTED'?`
+            `:(st==='REJECTED'?`
              <button type="button" class="btn" data-ts-approve="${esc(a.id)}" style="padding:4px 10px;font-size:11px;min-height:28px;background:#16a34a;color:#fff;font-weight:700;border-radius:6px;cursor:pointer;">Reconsiderar & Aprovar</button>
             `:'<span style="font-size:11.5px;color:#16a34a;font-weight:600;">Consolidado em DRE</span>')}
            </td>
@@ -1593,13 +1598,23 @@ document.addEventListener('click',async ev=>{
   }
   return;
  }
+ const syncAllAfterApproval = async () => {
+  await Promise.allSettled([
+   refreshProductivity(),
+   typeof refreshPlanning === 'function' ? refreshPlanning() : Promise.resolve(),
+   typeof refreshStageIntelligence === 'function' ? refreshStageIntelligence() : Promise.resolve(),
+   typeof refreshStageBenchmarks === 'function' ? refreshStageBenchmarks() : Promise.resolve(),
+   typeof refreshManagement === 'function' ? refreshManagement() : Promise.resolve()
+  ]);
+ };
  const btnApprove=ev.target.closest('[data-ts-approve]');
  if(btnApprove&&canWrite()){
   const id=btnApprove.dataset.tsApprove;
   try{
    btnApprove.disabled=true;
    await api(`/timestudio/approvals/${encodeURIComponent(id)}/approve`,{method:'POST'});
-   await refreshProductivity();
+   await syncAllAfterApproval();
+   if(typeof showToast==='function') showToast('Apontamento aprovado e sincronizado com Produtividade, Etapas e Capacidade.','success');
   }catch(ex){
    alert('Erro ao aprovar horas: '+ex.message);
   }finally{
@@ -1621,7 +1636,8 @@ document.addEventListener('click',async ev=>{
     method:'POST',
     body:JSON.stringify({reason:reason.trim()})
    });
-   await refreshProductivity();
+   await syncAllAfterApproval();
+   if(typeof showToast==='function') showToast('Apontamento rejeitado e atualizado no painel.','info');
   }catch(ex){
    alert('Erro ao rejeitar horas: '+ex.message);
   }finally{

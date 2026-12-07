@@ -9,6 +9,13 @@ function dre_norm_lower($text) {
     return function_exists('mb_strtolower') ? mb_strtolower($trimmed, 'UTF-8') : strtolower($trimmed);
 }
 
+function dre_worklog_status_norm($raw) {
+    $st = strtolower(trim((string)$raw));
+    if ($st === 'pending' || $st === 'pendente') return 'pending';
+    if ($st === 'rejected' || $st === 'rejeitado') return 'rejected';
+    return 'approved';
+}
+
 function dre_compute_productivity_report($sel_month, array $all_contracts, array $all_worklogs, array $all_pros) {
     $pro_by_id = [];
     $pro_by_name = [];
@@ -25,6 +32,9 @@ function dre_compute_productivity_report($sel_month, array $all_contracts, array
     $pro_agg = [];
 
     foreach ($all_worklogs as $wl) {
+        if (dre_worklog_status_norm($wl['status'] ?? 'approved') !== 'approved') {
+            continue;
+        }
         $wl_date = (string)($wl['date'] ?? $wl['work_date'] ?? '');
         if ($sel_month !== '' && ($wl_date === '' || strpos($wl_date, $sel_month) !== 0)) {
             continue;
@@ -154,8 +164,9 @@ function dre_compute_stage_intelligence_report($sel_month, array $all_contracts,
         $wl_date = (string)($wl['date'] ?? $wl['work_date'] ?? '');
         if ($sel_month !== '' && ($wl_date === '' || strpos($wl_date, $sel_month) !== 0)) continue;
         $hrs = max(0, intval($wl['minutes'] ?? 0)) / 60.0;
-        $st_wl = strtolower(trim((string)($wl['status'] ?? 'approved')));
-        $is_pend = ($st_wl === 'pending' || $st_wl === 'pendente');
+        $st_wl = dre_worklog_status_norm($wl['status'] ?? 'approved');
+        if ($st_wl === 'rejected') continue;
+        $is_pend = ($st_wl === 'pending');
         $cid_wl = (string)($wl['contract_id'] ?? '');
         $sid_wl = trim((string)($wl['stage_id'] ?? ''));
         if ($sid_wl === '') $sid_wl = '__unassigned__';
@@ -413,16 +424,28 @@ function dre_compute_management_overview($sel_month, $prev_month, array $all_ent
 }
 
 function dre_compute_planning_report($sel_month, array $pros, array $all_worklogs, array $month_caps, array $pools_all) {
+    $pro_by_id = [];
+    $pro_by_name = [];
+    foreach ($pros as $pr) {
+        $pk = (string)($pr['id'] ?? $pr['professional_id'] ?? '');
+        $pn = dre_norm_lower($pr['name'] ?? '');
+        if ($pk !== '') $pro_by_id[$pk] = $pk;
+        if ($pn !== '') $pro_by_name[$pn] = $pk;
+    }
     $logged_by_pro = [];
     $logged_total = 0;
     foreach ($all_worklogs as $wl) {
+        if (dre_worklog_status_norm($wl['status'] ?? 'approved') !== 'approved') continue;
         $wl_date = (string)($wl['date'] ?? $wl['work_date'] ?? '');
         if ($sel_month !== '' && ($wl_date === '' || strpos($wl_date, $sel_month) !== 0)) continue;
         $mins = max(0, intval($wl['minutes'] ?? 0));
         $logged_total += $mins;
         $pid_w = (string)($wl['professional_id'] ?? '');
-        if ($pid_w !== '') {
-            $logged_by_pro[$pid_w] = ($logged_by_pro[$pid_w] ?? 0) + $mins;
+        $pnm_w = dre_norm_lower($wl['professional_name'] ?? '');
+        $canon_pid = ($pid_w !== '' && isset($pro_by_id[$pid_w])) ? $pro_by_id[$pid_w]
+                   : (($pnm_w !== '' && isset($pro_by_name[$pnm_w])) ? $pro_by_name[$pnm_w] : $pid_w);
+        if ($canon_pid !== '') {
+            $logged_by_pro[$canon_pid] = ($logged_by_pro[$canon_pid] ?? 0) + $mins;
         }
     }
 

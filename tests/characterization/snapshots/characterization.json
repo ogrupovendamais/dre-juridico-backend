@@ -207,13 +207,14 @@
         "professional_id": "pro#1",
         "professional_name": "Adv Teste",
         "contract_id": "ct#1",
-        "contract_label": "Contrato #ct#1",
+        "contract_label": "Contrato Teste",
         "stage_id": null,
         "activity_type": "",
         "description": "Apontamento de teste",
         "minutes": 90,
         "cost_cents": 18000,
-        "status": "approved",
+        "status": "APPROVED",
+        "rejection_reason": "",
         "created_at": "<VOLATILE>"
       }
     ]

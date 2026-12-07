@@ -134,17 +134,34 @@ function dre_handle_timestudio_catalog_routes($ep_clean, $method, $get_request_j
 function dre_handle_timestudio_entries_routes($ep_clean, $method, $body, $current_sess) {
     if ($ep_clean === 'timestudio/entries') {
         $worklogs = dre_collection_get_all('worklogs');
+        $cts_all = dre_collection_get_all('contracts');
+        $ct_map = [];
+        foreach ($cts_all as $ct) {
+            $ct_map[(string)($ct['id'] ?? '')] = $ct;
+        }
         $entries_out = [];
         foreach ($worklogs as $wl) {
+            $cid = (string)($wl['contract_id'] ?? '');
+            $ct = $ct_map[$cid] ?? null;
+            $raw_lbl = trim((string)($wl['contract_label'] ?? ''));
+            $resolved_lbl = ($ct && (!empty($ct['label']) || !empty($ct['name'])))
+                ? (string)($ct['label'] ?? $ct['name'])
+                : ($raw_lbl !== '' ? $raw_lbl : 'Contrato');
+            $st_up = strtoupper(trim((string)($wl['status'] ?? 'APPROVED')));
+            if ($st_up === 'PENDENTE') $st_up = 'PENDING';
+            elseif ($st_up === 'APROVADO') $st_up = 'APPROVED';
+            elseif ($st_up === 'REJEITADO') $st_up = 'REJECTED';
+            elseif (!in_array($st_up, ['PENDING', 'APPROVED', 'REJECTED'], true)) $st_up = 'APPROVED';
             $entries_out[] = [
                 'id' => $wl['id'] ?? uniqid(),
-                'contract_id' => $wl['contract_id'] ?? '',
-                'contract_label' => $wl['contract_label'] ?? 'Contrato',
-                'stage_name' => 'Fase Processual',
-                'activity_type' => 'Atuação Jurídica',
-                'work_date' => $wl['date'] ?? date('Y-m-d'),
+                'contract_id' => $cid,
+                'contract_label' => $resolved_lbl,
+                'stage_name' => (string)($wl['stage_name'] ?? 'Fase Processual'),
+                'activity_type' => (string)($wl['activity_type'] ?? 'Atuação Jurídica'),
+                'work_date' => $wl['work_date'] ?? ($wl['date'] ?? date('Y-m-d')),
                 'minutes' => intval($wl['minutes'] ?? 60),
-                'status' => 'APPROVED',
+                'status' => $st_up,
+                'rejection_reason' => (string)($wl['rejection_reason'] ?? ''),
                 'description' => $wl['description'] ?? ''
             ];
         }
@@ -155,44 +172,81 @@ function dre_handle_timestudio_entries_routes($ep_clean, $method, $body, $curren
         $batch = json_decode($body, true) ?: [];
         $synced = [];
         $cur_logs = dre_collection_get_all('worklogs');
+        $pros_all = dre_collection_get_all('professionals');
+        $cts_all = dre_collection_get_all('contracts');
+        $pro_by_id = [];
+        $pro_by_name = [];
+        foreach ($pros_all as $pr) {
+            $pk = (string)($pr['id'] ?? $pr['professional_id'] ?? '');
+            $pn = function_exists('mb_strtolower') ? mb_strtolower(trim((string)($pr['name'] ?? '')), 'UTF-8') : strtolower(trim((string)($pr['name'] ?? '')));
+            if ($pk !== '') $pro_by_id[$pk] = $pr;
+            if ($pn !== '') $pro_by_name[$pn] = $pr;
+        }
+        $ct_map = [];
+        foreach ($cts_all as $ct) {
+            $ct_map[(string)($ct['id'] ?? '')] = $ct;
+        }
 
         if (!empty($batch['entries']) && is_array($batch['entries'])) {
             $by_idem = [];
             foreach ($cur_logs as $existing_wl) {
                 $ek = trim((string)($existing_wl['idempotency_key'] ?? ''));
-                if ($ek !== '') $by_idem[$ek] = $existing_wl['id'] ?? '';
+                if ($ek !== '') $by_idem[$ek] = $existing_wl;
             }
             $changed = false;
             foreach ($batch['entries'] as $entry) {
                 $idem = trim((string)($entry['idempotency_key'] ?? ''));
                 if ($idem !== '' && isset($by_idem[$idem])) {
+                    $ex = $by_idem[$idem];
                     $synced[] = [
                         'idempotency_key' => $idem,
-                        'id' => $by_idem[$idem],
-                        'status' => 'APPROVED'
+                        'id' => $ex['id'] ?? '',
+                        'status' => strtoupper(trim((string)($ex['status'] ?? 'PENDING')))
                     ];
                     continue;
                 }
+                $entry_pid = trim((string)($entry['professional_id'] ?? ($current_sess['professional_id'] ?? ($current_sess['id'] ?? ''))));
+                $entry_pname = trim((string)($entry['professional_name'] ?? ($current_sess['name'] ?? 'Profissional')));
+                $pname_low = function_exists('mb_strtolower') ? mb_strtolower($entry_pname, 'UTF-8') : strtolower($entry_pname);
+                $matched_pro = ($entry_pid !== '' && isset($pro_by_id[$entry_pid])) ? $pro_by_id[$entry_pid]
+                             : (($pname_low !== '' && isset($pro_by_name[$pname_low])) ? $pro_by_name[$pname_low] : null);
+                $canon_pid = $matched_pro ? (string)($matched_pro['id'] ?? $matched_pro['professional_id'] ?? $entry_pid) : ($entry_pid !== '' ? $entry_pid : 'pro-01');
+                $canon_pname = $matched_pro ? (string)($matched_pro['name'] ?? $entry_pname) : $entry_pname;
+                $hourly_c = $matched_pro ? intval($matched_pro['hourly_cost_cents'] ?? 0) : intval($entry['hourly_cost_cents'] ?? 0);
+                $mins = max(0, intval($entry['minutes'] ?? 60));
+                $cost_c = intval(round(($mins / 60.0) * $hourly_c));
+
+                $cid = trim((string)($entry['contract_id'] ?? 'ct-001'));
+                $ct = $ct_map[$cid] ?? null;
+                $ct_label = ($ct && (!empty($ct['label']) || !empty($ct['name'])))
+                    ? (string)($ct['label'] ?? $ct['name'])
+                    : ('Contrato #' . $cid);
+
                 $new_wl = [
                     'id' => 'wl-' . uniqid(),
                     'idempotency_key' => $idem,
-                    'professional_id' => $entry['professional_id'] ?? 'pro-01',
-                    'professional_name' => $current_sess['name'] ?? 'Dra. Danielle Braatz',
-                    'contract_id' => $entry['contract_id'] ?? 'ct-001',
-                    'contract_label' => 'Contrato #' . ($entry['contract_id'] ?? 'ct-001'),
-                    'stage_id' => $entry['stage_id'] ?? 'stg_1',
+                    'professional_id' => $canon_pid,
+                    'professional_name' => $canon_pname,
+                    'hourly_cost_cents' => $hourly_c,
+                    'cost_cents' => $cost_c,
+                    'contract_id' => $cid,
+                    'contract_label' => $ct_label,
+                    'stage_id' => $entry['stage_id'] ?? '',
+                    'activity_type' => trim((string)($entry['activity_type'] ?? 'Atuação Jurídica')),
                     'date' => $entry['work_date'] ?? date('Y-m-d'),
-                    'minutes' => max(0, intval($entry['minutes'] ?? 60)),
+                    'work_date' => $entry['work_date'] ?? date('Y-m-d'),
+                    'minutes' => $mins,
+                    'status' => 'PENDING',
                     'description' => $entry['description'] ?? 'Apontamento Time Studio',
                     'created_at' => date('Y-m-d H:i:s')
                 ];
                 array_unshift($cur_logs, $new_wl);
-                if ($idem !== '') $by_idem[$idem] = $new_wl['id'];
+                if ($idem !== '') $by_idem[$idem] = $new_wl;
                 $changed = true;
                 $synced[] = [
                     'idempotency_key' => $idem !== '' ? $idem : uniqid(),
                     'id' => $new_wl['id'],
-                    'status' => 'APPROVED'
+                    'status' => 'PENDING'
                 ];
             }
             if ($changed) dre_collection_save_all('worklogs', $cur_logs);
@@ -215,43 +269,103 @@ function dre_dispatch_timestudio_core(array $ctx) {
     dre_handle_timestudio_entries_routes($ep_clean, $method, $body, $current_sess);
 }
 
-function dre_handle_timestudio_approvals() {
+function dre_norm_ts_approval_status($raw) {
+    $st = strtoupper(trim((string)$raw));
+    if ($st === 'PENDENTE') return 'PENDING';
+    if ($st === 'APROVADO') return 'APPROVED';
+    if ($st === 'REJEITADO') return 'REJECTED';
+    return in_array($st, ['PENDING', 'APPROVED', 'REJECTED'], true) ? $st : 'APPROVED';
+}
+
+function dre_handle_timestudio_approvals($ep_clean = 'timestudio/approvals', $method = 'GET', $get_request_json = null, $current_sess = []) {
+    if ($method === 'POST' && preg_match('#^timestudio/approvals/([^/]+)/(approve|reject)$#', $ep_clean, $m)) {
+        $target_id = urldecode($m[1]);
+        $action = $m[2];
+        $input = is_callable($get_request_json) ? ($get_request_json() ?: []) : [];
+        $all_logs = dre_collection_get_all('worklogs');
+        $found = null;
+        foreach ($all_logs as &$wl) {
+            if ((string)($wl['id'] ?? '') === $target_id) {
+                if ($action === 'approve') {
+                    $wl['status'] = 'APPROVED';
+                    $wl['approved_at'] = date('c');
+                    $wl['approved_by'] = (string)($current_sess['name'] ?? 'Admin');
+                    unset($wl['rejection_reason']);
+                } else {
+                    $reason = trim((string)($input['reason'] ?? ''));
+                    if ($reason === '') {
+                        json_response(['error' => 'Justificativa obrigatória para rejeitar horas.'], 400);
+                    }
+                    $wl['status'] = 'REJECTED';
+                    $wl['rejection_reason'] = $reason;
+                    $wl['rejected_at'] = date('c');
+                    $wl['rejected_by'] = (string)($current_sess['name'] ?? 'Admin');
+                }
+                $found = $wl;
+                break;
+            }
+        }
+        unset($wl);
+        if (!$found) {
+            json_response(['error' => 'Apontamento não encontrado.'], 404);
+        }
+        dre_collection_save_all('worklogs', $all_logs);
+        json_response(['ok' => true, 'id' => $target_id, 'status' => $found['status'], 'worklog' => $found]);
+    }
+
     $all_logs = dre_collection_get_all('worklogs');
     $pros_all = dre_collection_get_all('professionals');
     $cts_all = dre_collection_get_all('contracts');
     $pro_map = [];
+    $pro_by_name = [];
     foreach ($pros_all as $pr) {
-        $pro_map[(string)($pr['id'] ?? $pr['professional_id'] ?? '')] = $pr;
+        $pk = (string)($pr['id'] ?? $pr['professional_id'] ?? '');
+        $pn = function_exists('mb_strtolower') ? mb_strtolower(trim((string)($pr['name'] ?? '')), 'UTF-8') : strtolower(trim((string)($pr['name'] ?? '')));
+        if ($pk !== '') $pro_map[$pk] = $pr;
+        if ($pn !== '') $pro_by_name[$pn] = $pr;
     }
     $ct_map = [];
     foreach ($cts_all as $ct) {
         $ct_map[(string)($ct['id'] ?? '')] = $ct;
     }
+    $status_filter = strtoupper(trim((string)($_GET['status'] ?? '')));
+    if ($status_filter === 'ALL') $status_filter = '';
+
     $out_logs = [];
     foreach ($all_logs as $wl) {
+        $st_norm = dre_norm_ts_approval_status($wl['status'] ?? 'APPROVED');
+        if ($status_filter !== '' && $st_norm !== $status_filter) continue;
         $pid = (string)($wl['professional_id'] ?? '');
+        $pname_raw = (string)($wl['professional_name'] ?? '');
+        $pname_low = function_exists('mb_strtolower') ? mb_strtolower(trim($pname_raw), 'UTF-8') : strtolower(trim($pname_raw));
         $cid = (string)($wl['contract_id'] ?? '');
-        $pr = $pro_map[$pid] ?? null;
+        $pr = ($pid !== '' && isset($pro_map[$pid])) ? $pro_map[$pid]
+            : (($pname_low !== '' && isset($pro_by_name[$pname_low])) ? $pro_by_name[$pname_low] : null);
         $ct = $ct_map[$cid] ?? null;
         $mins = max(0, intval($wl['minutes'] ?? 0));
         $hourly_c = $pr ? intval($pr['hourly_cost_cents'] ?? 0) : intval($wl['hourly_cost_cents'] ?? 0);
-        $cost_c = isset($wl['cost_cents']) && intval($wl['cost_cents']) > 0
+        $cost_c = (isset($wl['cost_cents']) && intval($wl['cost_cents']) > 0)
             ? intval($wl['cost_cents'])
             : intval(round(($mins / 60.0) * $hourly_c));
         $wdate = (string)($wl['work_date'] ?? ($wl['date'] ?? date('Y-m-d')));
+        $raw_ct_lbl = trim((string)($wl['contract_label'] ?? ''));
+        $ct_lbl = ($ct && (!empty($ct['label']) || !empty($ct['name'])))
+            ? (string)($ct['label'] ?? $ct['name'])
+            : ($raw_ct_lbl !== '' ? $raw_ct_lbl : 'Contrato');
         $out_logs[] = [
             'id' => (string)($wl['id'] ?? ''),
             'work_date' => $wdate,
-            'professional_id' => $pid,
-            'professional_name' => (string)($wl['professional_name'] ?? ($pr['name'] ?? 'Profissional')),
+            'professional_id' => $pr ? (string)($pr['id'] ?? $pr['professional_id'] ?? $pid) : $pid,
+            'professional_name' => $pname_raw !== '' ? $pname_raw : (string)($pr['name'] ?? 'Profissional'),
             'contract_id' => $cid,
-            'contract_label' => (string)($wl['contract_label'] ?? ($ct['label'] ?? ($ct['name'] ?? 'Contrato'))),
+            'contract_label' => $ct_lbl,
             'stage_id' => $wl['stage_id'] ?? null,
             'activity_type' => (string)($wl['activity_type'] ?? ''),
             'description' => (string)($wl['description'] ?? ''),
             'minutes' => $mins,
             'cost_cents' => $cost_c,
-            'status' => (string)($wl['status'] ?? 'approved'),
+            'status' => $st_norm,
+            'rejection_reason' => (string)($wl['rejection_reason'] ?? ''),
             'created_at' => (string)($wl['created_at'] ?? $wdate)
         ];
     }
@@ -633,7 +747,7 @@ function dre_dispatch_timestudio_team(array $ctx) {
     $current_sess = $ctx['sess'];
 
     if ($ep_clean === 'timestudio/approvals' || strpos($ep_clean, 'timestudio/approvals') === 0) {
-        dre_handle_timestudio_approvals();
+        dre_handle_timestudio_approvals($ep_clean, $method, $get_request_json, $current_sess);
     }
     if ($ep_clean === 'timestudio/heartbeat' && $method === 'POST') {
         dre_handle_timestudio_heartbeat($get_request_json, $current_sess);
