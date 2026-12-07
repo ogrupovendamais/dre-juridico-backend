@@ -9,6 +9,18 @@ function dre_norm_lower($text) {
     return function_exists('mb_strtolower') ? mb_strtolower($trimmed, 'UTF-8') : strtolower($trimmed);
 }
 
+function dre_standard_stage_label($sid) {
+    static $std_map = [
+        'std:peticao_inicial' => 'Petição Inicial & Tutela de Urgência',
+        'std:contestacao_replica' => 'Contestação / Réplica',
+        'std:audiencia_instrucao' => 'Audiência Una / Instrução e Julgamento',
+        'std:razoes_finais_sentenca' => 'Razões Finais & Sentença',
+        'std:recurso_ordinario' => 'Recurso Ordinário (TRT / TJ)',
+        'std:execucao_cumprimento' => 'Execução / Cumprimento de Sentença'
+    ];
+    return $std_map[(string)$sid] ?? '';
+}
+
 function dre_worklog_status_norm($raw) {
     $st = strtolower(trim((string)$raw));
     if ($st === 'pending' || $st === 'pendente') return 'pending';
@@ -247,7 +259,7 @@ function dre_compute_stage_intelligence_report($sel_month, array $all_contracts,
 
         $st_label = ($sid_wl === '__unassigned__')
             ? 'Atendimento Geral'
-            : ($stage_name_map[$cid_wl][$sid_wl] ?? (trim((string)($wl['stage_name'] ?? '')) ?: ('Etapa ' . $sid_wl)));
+            : ($stage_name_map[$cid_wl][$sid_wl] ?? (dre_standard_stage_label($sid_wl) ?: (trim((string)($wl['stage_name'] ?? '')) ?: ('Etapa ' . $sid_wl))));
         $pro_stages[$canon_pid][$st_label] = ($pro_stages[$canon_pid][$st_label] ?? 0) + $mins_wl;
 
         $act_label = trim((string)($wl['activity_type'] ?? ''));
@@ -273,9 +285,10 @@ function dre_compute_stage_intelligence_report($sel_month, array $all_contracts,
         }
         foreach (($stage_hours[$cid_c] ?? []) as $sid_wl => $sh_wl) {
             if (!isset($merged_stages[$sid_wl]) && $sh_wl['actual'] > 0) {
+                $std_lbl = dre_standard_stage_label($sid_wl);
                 $merged_stages[$sid_wl] = [
                     'id' => $sid_wl,
-                    'stage_name' => $sid_wl === '__unassigned__' ? 'Atendimento Geral (sem etapa definida)' : ('Etapa ' . $sid_wl),
+                    'stage_name' => $sid_wl === '__unassigned__' ? 'Atendimento Geral (sem etapa definida)' : ($std_lbl !== '' ? $std_lbl : ('Etapa ' . $sid_wl)),
                     'stage_order' => count($merged_stages) + 1,
                     'planned_hours' => 0.0,
                     'status' => 'EM_ANDAMENTO'

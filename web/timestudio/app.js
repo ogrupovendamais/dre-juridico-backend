@@ -1208,20 +1208,43 @@
   }
 
   // --- Populate Contracts & Stages Dropdowns ---
+  const DEFAULT_STAGES = [
+    { id: 'std:peticao_inicial', name: 'Petição Inicial & Tutela de Urgência' },
+    { id: 'std:contestacao_replica', name: 'Contestação / Réplica' },
+    { id: 'std:audiencia_instrucao', name: 'Audiência Una / Instrução e Julgamento' },
+    { id: 'std:razoes_finais_sentenca', name: 'Razões Finais & Sentença' },
+    { id: 'std:recurso_ordinario', name: 'Recurso Ordinário (TRT / TJ)' },
+    { id: 'std:execucao_cumprimento', name: 'Execução / Cumprimento de Sentença' }
+  ];
+
   function populateStagesForContract(contractId, stageSelectEl) {
     if (!stageSelectEl) return;
+    const prevVal = stageSelectEl.value || '';
     const found = contracts.find(c => String(c.id) === String(contractId));
-    if (found && found.stages && found.stages.length > 0) {
-      stageSelectEl.innerHTML = '<option value="">Geral (sem etapa específica)</option>' +
-        found.stages.map(st => {
+    const customStages = (found && Array.isArray(found.stages)) ? found.stages : [];
+    const customNames = new Set(customStages.map(st => String(st.stage_name || st.name || '').trim().toLowerCase()).filter(Boolean));
+
+    let html = '<option value="">Geral (sem etapa específica)</option>';
+    if (customStages.length > 0) {
+      html += '<optgroup label="Etapas do Contrato">' +
+        customStages.map(st => {
           const sName = st.stage_name || st.name || 'Etapa';
           const sOrder = st.stage_order || st.order || '';
           const prefix = sOrder ? `${sOrder}. ` : '';
           return `<option value="${esc(st.id)}">${prefix}${esc(sName)}</option>`;
-        }).join('');
-      stageSelectEl.disabled = false;
-    } else {
-      stageSelectEl.innerHTML = '<option value="">Nenhuma etapa cadastrada (usar Geral ou + Nova)</option>';
+        }).join('') +
+      '</optgroup>';
+    }
+    const stdFiltered = DEFAULT_STAGES.filter(s => !customNames.has(s.name.toLowerCase()));
+    if (stdFiltered.length > 0) {
+      html += '<optgroup label="Principais Etapas Processuais">' +
+        stdFiltered.map(s => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('') +
+      '</optgroup>';
+    }
+    stageSelectEl.innerHTML = html;
+    stageSelectEl.disabled = false;
+    if (prevVal && Array.from(stageSelectEl.options).some(o => o.value === prevVal)) {
+      stageSelectEl.value = prevVal;
     }
   }
 
@@ -1258,7 +1281,7 @@
       };
     }
     if ($('#timer-stage')) {
-      $('#timer-stage').disabled = false;
+      populateStagesForContract($('#timer-contract')?.value || '', $('#timer-stage'));
     }
     if ($('#manual-contract')) {
       $('#manual-contract').disabled = false;
@@ -1268,7 +1291,7 @@
       };
     }
     if ($('#manual-stage')) {
-      $('#manual-stage').disabled = false;
+      populateStagesForContract($('#manual-contract')?.value || '', $('#manual-stage'));
     }
   }
 

@@ -131,6 +131,20 @@ function dre_handle_timestudio_catalog_routes($ep_clean, $method, $get_request_j
     }
 }
 
+function dre_resolve_ts_stage_name($stage_id, $fallback = '') {
+    static $std_map = [
+        'std:peticao_inicial' => 'Petição Inicial & Tutela de Urgência',
+        'std:contestacao_replica' => 'Contestação / Réplica',
+        'std:audiencia_instrucao' => 'Audiência Una / Instrução e Julgamento',
+        'std:razoes_finais_sentenca' => 'Razões Finais & Sentença',
+        'std:recurso_ordinario' => 'Recurso Ordinário (TRT / TJ)',
+        'std:execucao_cumprimento' => 'Execução / Cumprimento de Sentença'
+    ];
+    $sid = trim((string)$stage_id);
+    if ($sid !== '' && isset($std_map[$sid])) return $std_map[$sid];
+    return trim((string)$fallback) !== '' ? trim((string)$fallback) : 'Fase Processual';
+}
+
 function dre_handle_timestudio_entries_routes($ep_clean, $method, $body, $current_sess) {
     if ($ep_clean === 'timestudio/entries') {
         $worklogs = dre_collection_get_all('worklogs');
@@ -156,7 +170,7 @@ function dre_handle_timestudio_entries_routes($ep_clean, $method, $body, $curren
                 'id' => $wl['id'] ?? uniqid(),
                 'contract_id' => $cid,
                 'contract_label' => $resolved_lbl,
-                'stage_name' => (string)($wl['stage_name'] ?? 'Fase Processual'),
+                'stage_name' => dre_resolve_ts_stage_name($wl['stage_id'] ?? '', $wl['stage_name'] ?? ''),
                 'activity_type' => (string)($wl['activity_type'] ?? 'Atuação Jurídica'),
                 'work_date' => $wl['work_date'] ?? ($wl['date'] ?? date('Y-m-d')),
                 'minutes' => intval($wl['minutes'] ?? 60),
@@ -222,6 +236,8 @@ function dre_handle_timestudio_entries_routes($ep_clean, $method, $body, $curren
                     ? (string)($ct['label'] ?? $ct['name'])
                     : ('Contrato #' . $cid);
 
+                $sid_in = trim((string)($entry['stage_id'] ?? ''));
+                $st_name_in = $sid_in !== '' ? dre_resolve_ts_stage_name($sid_in, $entry['stage_name'] ?? '') : '';
                 $new_wl = [
                     'id' => 'wl-' . uniqid(),
                     'idempotency_key' => $idem,
@@ -231,7 +247,8 @@ function dre_handle_timestudio_entries_routes($ep_clean, $method, $body, $curren
                     'cost_cents' => $cost_c,
                     'contract_id' => $cid,
                     'contract_label' => $ct_label,
-                    'stage_id' => $entry['stage_id'] ?? '',
+                    'stage_id' => $sid_in,
+                    'stage_name' => $st_name_in,
                     'activity_type' => trim((string)($entry['activity_type'] ?? 'Atuação Jurídica')),
                     'date' => $entry['work_date'] ?? date('Y-m-d'),
                     'work_date' => $entry['work_date'] ?? date('Y-m-d'),
