@@ -126,18 +126,32 @@
     }).sort((a, b) => b.resultado - a.resultado);
 
     return `
-      <p><strong>Resultado Operacional:</strong> <span style="color:${t.resultado >= 0 ? '#16a34a' : '#b91c1c'};font-weight:800;">${money(t.resultado)}</span></p>
-      <p><strong>Margem Líquida Indicativa:</strong> <strong>${t.margem === null ? 'Não disponível' : t.margem.toFixed(1).replace('.', ',') + '%'}</strong></p>
-      <p><strong>Patrimônio (Não-DRE):</strong> ${money(t.patrimonial)}</p>
-      <p><strong>Lançamentos no Período:</strong> ${t.count}</p>
-      <div style="margin-top:14px;border-top:1px solid #e2e8f0;padding-top:10px;">
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:8px;margin-bottom:12px;">
+        <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:8px 10px;">
+          <div style="font-size:10.5px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:.02em;">Resultado Operacional</div>
+          <strong style="display:block;margin-top:3px;font-size:15px;color:${t.resultado >= 0 ? '#16a34a' : '#b91c1c'};font-weight:800;">${money(t.resultado)}</strong>
+        </div>
+        <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:8px 10px;">
+          <div style="font-size:10.5px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:.02em;">Margem Líquida</div>
+          <strong style="display:block;margin-top:3px;font-size:15px;color:var(--brand-navy,#010E38);font-weight:800;">${t.margem === null ? 'N/D' : t.margem.toFixed(1).replace('.', ',') + '%'}</strong>
+        </div>
+        <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:8px 10px;">
+          <div style="font-size:10.5px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:.02em;">Patrimônio (Não-DRE)</div>
+          <strong style="display:block;margin-top:3px;font-size:15px;color:#475569;font-weight:800;">${money(t.patrimonial)}</strong>
+        </div>
+        <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:8px 10px;">
+          <div style="font-size:10.5px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:.02em;">Lançamentos</div>
+          <strong style="display:block;margin-top:3px;font-size:15px;color:var(--brand-navy,#010E38);font-weight:800;">${t.count}</strong>
+        </div>
+      </div>
+      <div style="margin-top:6px;border-top:1px solid #e2e8f0;padding-top:10px;">
         <div style="font-size:12px;font-weight:800;color:var(--brand-navy,#010E38);margin-bottom:8px;display:flex;justify-content:space-between;">
           <span>🎯 Lucratividade por Ramo / Área</span>
           <span>Margem</span>
         </div>
-        <div style="display:flex;flex-direction:column;gap:6px;max-height:180px;overflow-y:auto;">
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;max-height:190px;overflow-y:auto;">
           ${areasList.length ? areasList.map(a => `
-            <div class="area-profit-item" style="display:flex;justify-content:space-between;align-items:center;border-radius:6px;padding:6px 10px;font-size:12px;">
+            <div class="area-profit-item" style="display:flex;justify-content:space-between;align-items:center;border:1px solid #e2e8f0;background:#fff;border-radius:8px;padding:7px 10px;font-size:12px;">
               <div>
                 <strong style="color:var(--brand-navy);">${esc(a.area)}</strong>
                 <div style="font-size:10.5px;color:#64748b;">Rec: ${money(a.receita)} · Custo: ${money(a.custo + a.despesa)}</div>
