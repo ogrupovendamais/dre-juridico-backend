@@ -3329,8 +3329,9 @@ async function handleNatureActions(ev) {
 
     if (confirm(`Deseja realmente EXCLUIR permanentemente a natureza personalizada "${n.code} - ${n.name}"?\nEsta ação é irreversível.`)) {
       try {
-        await api(`/operation-natures/${encodeURIComponent(id)}`, { method: 'DELETE' });
+        const delRes = await api(`/operation-natures/${encodeURIComponent(id)}`, { method: 'DELETE' });
         await refreshNatures();
+        if (typeof showToast === 'function') showToast(delRes?.message || 'Natureza excluída com sucesso.', 'success');
       } catch (e) {
         alert(e.message);
       }

@@ -420,19 +420,50 @@ function dre_handle_catalog_mutations($ep_clean, $method, $get_request_json, $we
     }
 
     if (strpos($ep_clean, 'operation-natures/') === 0 && $method === 'DELETE') {
-        $nat_id = trim(substr($ep_clean, strlen('operation-natures/')));
+        $nat_id = urldecode(trim(substr($ep_clean, strlen('operation-natures/'))));
+        $deleted_perm = false;
         if (file_exists($nat_file)) {
             $nats = json_decode(@file_get_contents($nat_file), true) ?: [];
-            foreach ($nats as &$n) {
-                if (isset($n['id']) && (string)$n['id'] === (string)$nat_id) {
-                    $n['is_active'] = false;
+            $target = null;
+            foreach ($nats as $item) {
+                if (isset($item['id']) && (string)$item['id'] === (string)$nat_id) {
+                    $target = $item;
                     break;
                 }
             }
-            unset($n);
+            $is_sys = !empty($target['is_system_default']);
+            $has_links = false;
+            if ($target && !$is_sys) {
+                $t_code = (string)($target['code'] ?? '');
+                foreach (dre_collection_get_all('entries') as $ent) {
+                    if ((string)($ent['nature_id'] ?? '') === (string)$nat_id || ($t_code !== '' && (string)($ent['nature_code'] ?? '') === $t_code)) {
+                        $has_links = true;
+                        break;
+                    }
+                }
+            }
+            if ($target && !$is_sys && !$has_links) {
+                $nats = array_values(array_filter($nats, function ($item) use ($nat_id) {
+                    return !isset($item['id']) || (string)$item['id'] !== (string)$nat_id;
+                }));
+                $deleted_perm = true;
+            } else {
+                foreach ($nats as &$n) {
+                    if (isset($n['id']) && (string)$n['id'] === (string)$nat_id) {
+                        $n['is_active'] = false;
+                        break;
+                    }
+                }
+                unset($n);
+            }
             @file_put_contents($nat_file, json_encode($nats, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
         }
-        json_response(['ok' => true, 'id' => $nat_id, 'message' => 'Natureza inativada com sucesso.']);
+        json_response([
+            'ok' => true,
+            'id' => $nat_id,
+            'deleted' => $deleted_perm,
+            'message' => $deleted_perm ? 'Natureza excluída permanentemente com sucesso.' : 'Natureza inativada com sucesso.'
+        ]);
     }
 
     if (strpos($ep_clean, 'operation-subcategories/') === 0 && $method === 'DELETE') {
