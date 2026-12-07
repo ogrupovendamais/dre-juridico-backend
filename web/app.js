@@ -2254,6 +2254,18 @@ function formatMinutesToHhMm(mins) {
   return `${h}:${m}`;
 }
 
+function formatHoursToHhMm(hours, withSign = false) {
+  const mins = Math.round((Number(hours) || 0) * 60);
+  const abs = Math.abs(mins);
+  const h = Math.floor(abs / 60);
+  const m = abs % 60;
+  const hh = String(h).padStart(2, '0');
+  const mm = String(m).padStart(2, '0');
+  if (mins < 0) return `-${hh}:${mm}`;
+  if (withSign && mins > 0) return `+${hh}:${mm}`;
+  return `${hh}:${mm}`;
+}
+
 function parseCapacityHhMmToMinutes(raw) {
   const txt = String(raw || '').trim();
   const m = txt.match(/^(\d{1,3}):([0-5]\d)$/);
@@ -4883,7 +4895,7 @@ function renderStageKPIs(totals) {
         <span>Horas Previstas</span>
         <span style="font-size:14px;">🎯</span>
       </div>
-      <strong style="color:var(--brand-navy,#010E38);">${planned.toFixed(1)}h</strong>
+      <strong style="color:var(--brand-navy,#010E38);">${formatHoursToHhMm(planned)}</strong>
       <div class="meta">Orçamento total planejado de esforço</div>
     </article>
 
@@ -4892,10 +4904,10 @@ function renderStageKPIs(totals) {
         <span>Horas Realizadas</span>
         <span style="font-size:14px;">⏱️</span>
       </div>
-      <strong style="color:var(--brand-navy,#010E38);">${actual.toFixed(1)}h</strong>
+      <strong style="color:var(--brand-navy,#010E38);">${formatHoursToHhMm(actual)}</strong>
       <div class="meta" style="display:flex;gap:6px;align-items:center;">
-        <span style="color:#15803d;font-weight:700;">${approved.toFixed(1)}h aprov.</span> · 
-        <span style="color:#d97706;font-weight:700;">${pending.toFixed(1)}h pend.</span>
+        <span style="color:#15803d;font-weight:700;">${formatHoursToHhMm(approved)} aprov.</span> · 
+        <span style="color:#d97706;font-weight:700;">${formatHoursToHhMm(pending)} pend.</span>
       </div>
     </article>
 
@@ -4904,7 +4916,7 @@ function renderStageKPIs(totals) {
         <span>Saldo de Horas</span>
         ${devBadge}
       </div>
-      <strong class="${remaining < 0 ? 'negative' : 'positive'}">${remaining >= 0 ? '+' : ''}${remaining.toFixed(1)}h</strong>
+      <strong class="${remaining < 0 ? 'negative' : 'positive'}">${formatHoursToHhMm(remaining, true)}</strong>
       <div class="meta">Saldo de esforço restante na banca</div>
     </article>
 
@@ -5045,7 +5057,7 @@ function renderSelectedContractStages(contractId) {
         <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px;margin-bottom:12px;">
           <div>
             <strong style="font-size:15px;color:var(--brand-navy,#010E38);display:block;">${esc(contract.title || contract.label || 'Processo')}</strong>
-            <span style="font-size:12px;color:#64748b;">Orçamento do Processo: <strong>${planned.toFixed(1)}h</strong> | Consumido: <strong>${actual.toFixed(1)}h</strong> | Saldo: <strong class="${remaining < 0 ? 'negative' : 'positive'}">${remaining >= 0 ? '+' : ''}${remaining.toFixed(1)}h</strong></span>
+            <span style="font-size:12px;color:#64748b;">Orçamento do Processo: <strong>${formatHoursToHhMm(planned)}</strong> | Consumido: <strong>${formatHoursToHhMm(actual)}</strong> | Saldo: <strong class="${remaining < 0 ? 'negative' : 'positive'}">${formatHoursToHhMm(remaining, true)}</strong></span>
           </div>
           <div style="text-align:right;">
             <div style="font-size:11px;color:#64748b;text-transform:uppercase;font-weight:700;">Custo Gerencial Apurado</div>
@@ -5099,24 +5111,24 @@ function renderSelectedContractStages(contractId) {
             ${statusMap[s.status] || `<span class="stage-status-badge stage-status-planned">${esc(s.status)}</span>`}
           </td>
           <td class="num" style="font-weight:700;white-space:nowrap;vertical-align:middle;">
-            ${sPlanned.toFixed(1)}h
+            ${formatHoursToHhMm(sPlanned)}
           </td>
           <td style="vertical-align:middle;min-width:105px;">
             <div style="display:flex;align-items:center;gap:8px;">
               <div style="flex:1;height:8px;background:#e2e8f0;border-radius:4px;overflow:hidden;">
                 <div style="height:100%;width:${Math.min(100, stagePct)}%;background:${stageBarColor};"></div>
               </div>
-              <strong style="font-size:12px;width:42px;text-align:right;white-space:nowrap;">${sActual.toFixed(1)}h</strong>
+              <strong style="font-size:12px;width:52px;text-align:right;white-space:nowrap;">${formatHoursToHhMm(sActual)}</strong>
             </div>
           </td>
           <td class="num" style="color:#15803d;font-weight:700;white-space:nowrap;vertical-align:middle;">
-            ${sApproved.toFixed(1)}h
+            ${formatHoursToHhMm(sApproved)}
           </td>
           <td class="num" style="color:#d97706;font-weight:700;white-space:nowrap;vertical-align:middle;">
-            ${sPending.toFixed(1)}h
+            ${formatHoursToHhMm(sPending)}
           </td>
           <td class="num ${sRemaining < 0 ? 'negative' : 'positive'}" style="font-weight:700;white-space:nowrap;vertical-align:middle;">
-            ${sRemaining >= 0 ? '+' : ''}${sRemaining.toFixed(1)}h
+            ${formatHoursToHhMm(sRemaining, true)}
           </td>
           <td style="text-align:center;white-space:nowrap;vertical-align:middle;">
             ${devLabel}
@@ -5189,8 +5201,8 @@ function renderTeamStages(professionals) {
     const rate = p.hourly_rate ?? (p.hourly_cost_cents ? p.hourly_cost_cents / 100 : 0);
 
     const fmtPillDur = item => {
-      const mins = item.minutes != null ? Number(item.minutes) : Math.round((Number(item.hours) || 0) * 60);
-      return mins > 0 && mins < 60 ? `${mins}min` : `${(Number(item.hours) || 0).toFixed(1)}h`;
+      const hrs = item.minutes != null ? Number(item.minutes) / 60 : (Number(item.hours) || 0);
+      return formatHoursToHhMm(hrs);
     };
     const stagesList = p.top_stages || p.stages || [];
     const stagesPills = stagesList.map(s => 
@@ -5209,9 +5221,9 @@ function renderTeamStages(professionals) {
           <small style="color:#64748b;">${esc(p.role || 'Advogado')}</small>
         </td>
         <td class="num" style="font-weight:700;white-space:nowrap;vertical-align:middle;">${money(rate)}/h</td>
-        <td class="num" style="font-weight:700;white-space:nowrap;vertical-align:middle;">${act.toFixed(1)}h</td>
-        <td class="num" style="color:#15803d;font-weight:700;white-space:nowrap;vertical-align:middle;">${app.toFixed(1)}h</td>
-        <td class="num" style="color:#d97706;font-weight:700;white-space:nowrap;vertical-align:middle;">${pen.toFixed(1)}h</td>
+        <td class="num" style="font-weight:700;white-space:nowrap;vertical-align:middle;">${formatHoursToHhMm(act)}</td>
+        <td class="num" style="color:#15803d;font-weight:700;white-space:nowrap;vertical-align:middle;">${formatHoursToHhMm(app)}</td>
+        <td class="num" style="color:#d97706;font-weight:700;white-space:nowrap;vertical-align:middle;">${formatHoursToHhMm(pen)}</td>
         <td class="num" style="font-weight:700;color:var(--brand-gold,#EBB52C);white-space:nowrap;vertical-align:middle;">${money(cost)}</td>
         <td style="vertical-align:middle;"><div style="display:flex;gap:4px;flex-wrap:wrap;">${stagesPills}</div></td>
         <td style="vertical-align:middle;"><div style="display:flex;gap:4px;flex-wrap:wrap;">${actPills}</div></td>
@@ -5249,8 +5261,8 @@ function renderAreasStages(areas) {
           </div>
         </td>
         <td class="num" style="font-weight:700;white-space:nowrap;vertical-align:middle;">${a.contract_count} processo(s)</td>
-        <td class="num" style="font-weight:700;white-space:nowrap;vertical-align:middle;">${totH.toFixed(1)}h</td>
-        <td class="num" style="font-weight:700;color:#0284c7;white-space:nowrap;vertical-align:middle;">${avgH.toFixed(1)}h / proc</td>
+        <td class="num" style="font-weight:700;white-space:nowrap;vertical-align:middle;">${formatHoursToHhMm(totH)}</td>
+        <td class="num" style="font-weight:700;color:#0284c7;white-space:nowrap;vertical-align:middle;">${formatHoursToHhMm(avgH)} / proc</td>
         <td class="num" style="font-weight:700;color:var(--brand-gold,#EBB52C);white-space:nowrap;vertical-align:middle;">${money(totCost)}</td>
       </tr>
     `;
@@ -5301,8 +5313,8 @@ async function refreshStageBenchmarks() {
               <div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid #f1f5f9;font-size:12px;">
                 <span style="color:#334155;">${esc(sb.stage_name)}</span>
                 <div style="display:flex;gap:12px;font-weight:700;">
-                  <span style="color:#0284c7;">P50: ${sbMed.toFixed(1)}h</span>
-                  <span style="color:#64748b;">Média: ${sbMean.toFixed(1)}h</span>
+                  <span style="color:#0284c7;">P50: ${formatHoursToHhMm(sbMed)}</span>
+                  <span style="color:#64748b;">Média: ${formatHoursToHhMm(sbMean)}</span>
                 </div>
               </div>
             `;
@@ -5328,15 +5340,15 @@ async function refreshStageBenchmarks() {
               <div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:8px;background:#f8fafc;padding:10px;border-radius:8px;margin-bottom:14px;text-align:center;">
                 <div>
                   <div style="font-size:11px;color:#64748b;text-transform:uppercase;">Mediana (P50)</div>
-                  <strong style="font-size:14px;color:var(--brand-navy,#010E38);">${medianH.toFixed(1)}h</strong>
+                  <strong style="font-size:14px;color:var(--brand-navy,#010E38);">${formatHoursToHhMm(medianH)}</strong>
                 </div>
                 <div>
                   <div style="font-size:11px;color:#64748b;text-transform:uppercase;">Média Geral</div>
-                  <strong style="font-size:14px;color:#0284c7;">${meanH.toFixed(1)}h</strong>
+                  <strong style="font-size:14px;color:#0284c7;">${formatHoursToHhMm(meanH)}</strong>
                 </div>
                 <div>
                   <div style="font-size:11px;color:#64748b;text-transform:uppercase;">Dispersão (σ)</div>
-                  <strong style="font-size:14px;color:#64748b;">±${dispH.toFixed(1)}h</strong>
+                  <strong style="font-size:14px;color:#64748b;">±${formatHoursToHhMm(dispH)}</strong>
                 </div>
               </div>
 
