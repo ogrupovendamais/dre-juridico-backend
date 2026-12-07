@@ -182,7 +182,33 @@ try {
   assert.equal(wls.status, 200);
   assert.equal(wls.json.length, 1);
 
-  console.log('OK: php-handlers contract tests passed (4 suites)');
+  // 5. POST /api/operation-natures + subcategories + /api/areas
+  const natPost = await apiReq(baseUrl, 'operation-natures', {
+    method: 'POST',
+    token,
+    body: { group_id: 'G05', operation_type: 'despesa', code: '05.98', name: 'Natureza Teste Contrato', description: 'Teste' }
+  });
+  assert.equal(natPost.status, 201);
+  assert.ok(natPost.json.id && natPost.json.id.startsWith('NAT_'));
+
+  const natList = await apiReq(baseUrl, 'operation-natures&only_active=false', { token });
+  assert.equal(natList.status, 200);
+  assert.ok(natList.json.some(n => n.id === natPost.json.id && n.code === '05.98'));
+
+  const subPost = await apiReq(baseUrl, `operation-natures/${encodeURIComponent(natPost.json.id)}/subcategories`, {
+    method: 'POST',
+    token,
+    body: { name: 'Subcategoria Contrato' }
+  });
+  assert.equal(subPost.status, 201);
+  assert.ok(subPost.json.id && subPost.json.id.startsWith('SUB_'));
+
+  const areaPost = await apiReq(baseUrl, 'areas', { method: 'POST', token, body: { name: 'Direito Espacial' } });
+  assert.equal(areaPost.status, 201);
+  const areaDup = await apiReq(baseUrl, 'areas', { method: 'POST', token, body: { name: 'Cível' } });
+  assert.equal(areaDup.status, 409);
+
+  console.log('OK: php-handlers contract tests passed (5 suites)');
 } finally {
   php.kill('SIGKILL');
   fs.rmSync(tmpDir, { recursive: true, force: true });

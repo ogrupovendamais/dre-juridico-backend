@@ -153,7 +153,7 @@ function dre_handle_financial_summary_routes($ep_clean) {
     }
 }
 
-function dre_handle_catalog_static_routes($ep_clean, $web_root) {
+function dre_handle_catalog_static_routes($ep_clean, $method, $get_request_json, $web_root) {
     if ($ep_clean === 'dre-groups') {
         $dg_file = $web_root . '/dre_groups.json';
         if (file_exists($dg_file)) {
@@ -461,7 +461,7 @@ function dre_dispatch_ledger_and_catalog(array $ctx) {
     $web_root = dirname(__DIR__);
 
     dre_handle_financial_summary_routes($ep_clean);
-    dre_handle_catalog_static_routes($ep_clean, $web_root);
+    dre_handle_catalog_static_routes($ep_clean, $method, $get_request_json, $web_root);
     dre_handle_entries_routes($ep_clean, $method, $get_request_json, $is_purged);
     dre_handle_catalog_mutations($ep_clean, $method, $get_request_json, $web_root);
 }
