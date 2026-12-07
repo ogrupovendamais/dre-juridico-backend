@@ -16,7 +16,7 @@
     e.preventDefault();
     deferredInstallPrompt = e;
     const btn = $('#btn-ts-install');
-    if (btn && !isStandalonePwa()) btn.style.display = 'inline-flex';
+    if (btn && !window.dreDesktop?.isDesktopApp) btn.style.display = 'inline-flex';
   });
   window.addEventListener('appinstalled', () => {
     deferredInstallPrompt = null;
@@ -45,7 +45,9 @@
   function initDesktopControls() {
     const instBtn = $('#btn-ts-install');
     const exeBtn = $('#btn-ts-exe');
-    if (instBtn && (isStandalonePwa() || window.dreDesktop?.isDesktopApp)) instBtn.style.display = 'none';
+    if (instBtn) {
+      instBtn.style.display = window.dreDesktop?.isDesktopApp ? 'none' : 'inline-flex';
+    }
     if (exeBtn && window.dreDesktop?.isDesktopApp) exeBtn.style.display = 'none';
     if (window.dreDesktop?.onCommand) {
       window.dreDesktop.onCommand((cmd) => {
