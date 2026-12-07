@@ -1701,13 +1701,17 @@ $('#btn-save-mail-config')?.addEventListener('click', async () => {
   const st = $('#mc-status');
   try {
     if (st) st.textContent = 'Salvando...';
+    const resendKey = ($('#mc-resend-key')?.value || '').trim();
+    const smtpHost = ($('#mc-smtp-host')?.value || '').trim();
+    const smtpUser = ($('#mc-smtp-user')?.value || '').trim();
     const r = await api('/timestudio/mail-config', {
       method: 'POST',
       body: JSON.stringify({
-        resend_api_key: ($('#mc-resend-key')?.value || '').trim(),
-        smtp_host: ($('#mc-smtp-host')?.value || '').trim(),
+        resend_api_key: resendKey,
+        clear_resend: !resendKey && Boolean(smtpHost && smtpUser),
+        smtp_host: smtpHost,
         smtp_port: Number($('#mc-smtp-port')?.value || 465),
-        smtp_user: ($('#mc-smtp-user')?.value || '').trim(),
+        smtp_user: smtpUser,
         smtp_pass: $('#mc-smtp-pass')?.value || '',
       })
     });

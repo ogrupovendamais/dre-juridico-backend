@@ -449,18 +449,25 @@ function dre_handle_timestudio_mail_config($method, $get_request_json) {
         $input = $get_request_json();
         $saved_mail_list = dre_collection_get_all('mail_settings');
         $prev = is_array($saved_mail_list[0] ?? null) ? $saved_mail_list[0] : [];
+        $smtp_host = trim((string)($input['smtp_host'] ?? ($prev['smtp_host'] ?? '')));
+        $smtp_user = trim((string)($input['smtp_user'] ?? ($prev['smtp_user'] ?? '')));
+        $smtp_pass = array_key_exists('smtp_pass', $input) && (string)$input['smtp_pass'] !== '' ? (string)$input['smtp_pass'] : ($prev['smtp_pass'] ?? '');
+        if ($smtp_pass !== '' && (stripos($smtp_host, 'gmail') !== false || stripos($smtp_host, 'googlemail') !== false)) {
+            $smtp_pass = preg_replace('/\s+/', '', $smtp_pass);
+        }
+        $resend_in = array_key_exists('resend_api_key', $input) ? trim((string)$input['resend_api_key']) : null;
+        $clear_resend = !empty($input['clear_resend']) || ($resend_in === '' && $smtp_host !== '' && $smtp_user !== '');
         $rec = [
             'id' => 'mail_default',
-            'resend_api_key' => array_key_exists('resend_api_key', $input) && trim((string)$input['resend_api_key']) !== '' ? trim((string)$input['resend_api_key']) : ($prev['resend_api_key'] ?? ''),
-            'smtp_host' => trim((string)($input['smtp_host'] ?? ($prev['smtp_host'] ?? ''))),
+            'resend_api_key' => $clear_resend ? '' : (($resend_in !== null && $resend_in !== '') ? $resend_in : ($prev['resend_api_key'] ?? '')),
+            'smtp_host' => $smtp_host,
             'smtp_port' => (int)($input['smtp_port'] ?? ($prev['smtp_port'] ?? 465)),
-            'smtp_user' => trim((string)($input['smtp_user'] ?? ($prev['smtp_user'] ?? ''))),
-            'smtp_pass' => array_key_exists('smtp_pass', $input) && (string)$input['smtp_pass'] !== '' ? (string)$input['smtp_pass'] : ($prev['smtp_pass'] ?? ''),
-            'from_email' => trim((string)($input['from_email'] ?? ($prev['from_email'] ?? ''))),
+            'smtp_user' => $smtp_user,
+            'smtp_pass' => $smtp_pass,
+            'from_email' => trim((string)($input['from_email'] ?? ($prev['from_email'] ?? $smtp_user))),
             'from_name' => trim((string)($input['from_name'] ?? ($prev['from_name'] ?? 'DRE Jurídico'))),
             'updated_at' => date('Y-m-d H:i:s'),
         ];
-        if (!empty($input['clear_resend'])) $rec['resend_api_key'] = '';
         dre_collection_save_all('mail_settings', [$rec]);
         json_response(['ok' => true, 'has_resend' => !empty($rec['resend_api_key']), 'has_smtp' => (!empty($rec['smtp_host']) && !empty($rec['smtp_user']))]);
     }

@@ -107,8 +107,13 @@ function dre_send_transactional_email($to_email, $subject_plain, $html_body, $re
     $smtp_port = (int)($saved_mail['smtp_port'] ?? ($smtp['port'] ?? (getenv('DRE_SMTP_PORT') ?: 465)));
     $smtp_user = trim((string)($saved_mail['smtp_user'] ?? ($smtp['user'] ?? (getenv('DRE_SMTP_USER') ?: ''))));
     $smtp_pass = (string)(!empty($saved_mail['smtp_pass']) ? $saved_mail['smtp_pass'] : ($smtp['pass'] ?? (getenv('DRE_SMTP_PASS') ?: '')));
+    if ($smtp_pass !== '' && (stripos($smtp_host, 'gmail') !== false || stripos($smtp_host, 'googlemail') !== false)) {
+        $smtp_pass = preg_replace('/\s+/', '', $smtp_pass);
+    }
     $smtp_from = trim((string)($saved_mail['from_email'] ?? ($smtp['from'] ?? (getenv('DRE_SMTP_FROM') ?: ($smtp_user ?: 'onboarding@resend.dev')))));
     $smtp_from_name = trim((string)($saved_mail['from_name'] ?? ($smtp['from_name'] ?? 'DRE Jurídico')));
+
+    $has_smtp = ($smtp_host !== '' && $smtp_user !== '' && $smtp_pass !== '');
 
     if ($resend_key !== '' && function_exists('curl_init')) {
         $res['method'] = 'resend';
@@ -134,14 +139,17 @@ function dre_send_transactional_email($to_email, $subject_plain, $html_body, $re
         curl_close($ch);
         if ($r_code >= 200 && $r_code < 300) {
             $res['sent'] = true;
-        } else {
-            $r_json = json_decode((string)$r_body, true);
-            $res['error'] = $r_json['message'] ?? ($r_err ?: "Resend HTTP {$r_code}");
+            return $res;
         }
-        return $res;
+        $r_json = json_decode((string)$r_body, true);
+        $resend_error = $r_json['message'] ?? ($r_err ?: "Resend HTTP {$r_code}");
+        if (!$has_smtp) {
+            $res['error'] = $resend_error;
+            return $res;
+        }
     }
 
-    if ($smtp_host !== '' && $smtp_user !== '' && $smtp_pass !== '') {
+    if ($has_smtp) {
         $res['method'] = 'smtp';
         $proto = ($smtp_port === 465) ? 'ssl://' : 'tcp://';
         $sock = @stream_socket_client($proto . $smtp_host . ':' . $smtp_port, $errno, $errstr, 8);
