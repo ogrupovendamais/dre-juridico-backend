@@ -202,7 +202,10 @@ function dre_handle_catalog_static_routes($ep_clean, $web_root) {
                 'created_at' => gmdate('c')
             ];
             $nats[] = $new_nat;
-            @file_put_contents($nat_file, json_encode($nats, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
+            $written = @file_put_contents($nat_file, json_encode($nats, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
+            if ($written === false) {
+                json_response(['error' => 'Não foi possível gravar em operation_natures.json. Verifique as permissões de escrita no servidor.'], 500);
+            }
             json_response($new_nat, 201);
         }
 

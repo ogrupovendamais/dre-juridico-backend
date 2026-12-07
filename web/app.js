@@ -3009,6 +3009,11 @@ function renderNaturesTable() {
       if (!text.includes(q)) return false;
     }
     return true;
+  }).slice().sort((a, b) => {
+    const aCustom = a.is_system_default === 0 ? 0 : 1;
+    const bCustom = b.is_system_default === 0 ? 0 : 1;
+    if (aCustom !== bCustom) return aCustom - bCustom;
+    return String(a.code || '').localeCompare(String(b.code || ''), undefined, { numeric: true });
   });
 
   if ($('#natures-count')) {
