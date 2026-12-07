@@ -5188,14 +5188,18 @@ function renderTeamStages(professionals) {
     const cost = p.approved_cost ?? (p.cost_approved_cents ? p.cost_approved_cents / 100 : 0);
     const rate = p.hourly_rate ?? (p.hourly_cost_cents ? p.hourly_cost_cents / 100 : 0);
 
+    const fmtPillDur = item => {
+      const mins = item.minutes != null ? Number(item.minutes) : Math.round((Number(item.hours) || 0) * 60);
+      return mins > 0 && mins < 60 ? `${mins}min` : `${(Number(item.hours) || 0).toFixed(1)}h`;
+    };
     const stagesList = p.top_stages || p.stages || [];
     const stagesPills = stagesList.map(s => 
-      `<span style="display:inline-flex;align-items:center;white-space:nowrap;padding:2px 7px;border-radius:12px;font-size:10.5px;font-weight:600;background:#f1f5f9;color:#334155;border:1px solid #e2e8f0;">${esc(s.name)} (${(s.hours || 0).toFixed(1)}h)</span>`
+      `<span style="display:inline-flex;align-items:center;white-space:nowrap;padding:2px 7px;border-radius:12px;font-size:10.5px;font-weight:600;background:#f1f5f9;color:#334155;border:1px solid #e2e8f0;">${esc(s.name)} (${esc(fmtPillDur(s))})</span>`
     ).join(' ') || '<span style="color:#94a3b8;font-size:11px;">—</span>';
 
     const actList = p.top_activities || p.activities || [];
     const actPills = actList.map(a => 
-      `<span style="display:inline-flex;align-items:center;white-space:nowrap;padding:2px 7px;border-radius:12px;font-size:10.5px;font-weight:600;background:#e0f2fe;color:#0369a1;border:1px solid #bae6fd;">${esc(a.type || a.name)} (${(a.hours || 0).toFixed(1)}h)</span>`
+      `<span style="display:inline-flex;align-items:center;white-space:nowrap;padding:2px 7px;border-radius:12px;font-size:10.5px;font-weight:600;background:#e0f2fe;color:#0369a1;border:1px solid #bae6fd;">${esc(a.type || a.name)} (${esc(fmtPillDur(a))})</span>`
     ).join(' ') || '<span style="color:#94a3b8;font-size:11px;">—</span>';
 
     return `

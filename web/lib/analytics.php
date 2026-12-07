@@ -205,9 +205,54 @@ function dre_compute_stage_intelligence_report($sel_month, array $all_contracts,
     }
 
     $stages_by_ct = [];
+    $stage_name_map = [];
     foreach ($all_stages as $contract_stage) {
         $cid_s = (string)($contract_stage['contract_id'] ?? '');
-        if ($cid_s !== '') $stages_by_ct[$cid_s][] = $contract_stage;
+        $sid_s = (string)($contract_stage['id'] ?? $contract_stage['stage_id'] ?? '');
+        $snm_s = trim((string)($contract_stage['stage_name'] ?? $contract_stage['name'] ?? ''));
+        if ($cid_s !== '') {
+            $stages_by_ct[$cid_s][] = $contract_stage;
+            if ($sid_s !== '' && $snm_s !== '') $stage_name_map[$cid_s][$sid_s] = $snm_s;
+        }
+    }
+    foreach ($all_contracts as $ct_tmp) {
+        $cid_t = (string)($ct_tmp['id'] ?? '');
+        foreach ((is_array($ct_tmp['stages'] ?? null) ? $ct_tmp['stages'] : []) as $st_tmp) {
+            $sid_t = (string)($st_tmp['id'] ?? $st_tmp['stage_id'] ?? '');
+            $snm_t = trim((string)($st_tmp['stage_name'] ?? $st_tmp['name'] ?? ''));
+            if ($cid_t !== '' && $sid_t !== '' && $snm_t !== '' && !isset($stage_name_map[$cid_t][$sid_t])) {
+                $stage_name_map[$cid_t][$sid_t] = $snm_t;
+            }
+        }
+    }
+
+    $pro_stages = [];
+    $pro_activities = [];
+    foreach ($all_worklogs as $wl) {
+        $wl_date = (string)($wl['date'] ?? $wl['work_date'] ?? '');
+        if ($sel_month !== '' && ($wl_date === '' || strpos($wl_date, $sel_month) !== 0)) continue;
+        $st_wl = dre_worklog_status_norm($wl['status'] ?? 'approved');
+        if ($st_wl === 'rejected') continue;
+        $mins_wl = max(0, intval($wl['minutes'] ?? 0));
+        $hrs = $mins_wl / 60.0;
+        $cid_wl = (string)($wl['contract_id'] ?? '');
+        $sid_wl = trim((string)($wl['stage_id'] ?? ''));
+        if ($sid_wl === '') $sid_wl = '__unassigned__';
+        $pid_wl = (string)($wl['professional_id'] ?? '');
+        $pnm_norm = dre_norm_lower($wl['professional_name'] ?? '');
+        $matched_pro = ($pid_wl !== '' && isset($pro_by_id[$pid_wl])) ? $pro_by_id[$pid_wl]
+                     : (($pnm_norm !== '' && isset($pro_by_name[$pnm_norm])) ? $pro_by_name[$pnm_norm] : null);
+        $canon_pid = $matched_pro ? (string)($matched_pro['id'] ?? $matched_pro['professional_id'] ?? $pid_wl) : $pid_wl;
+        if ($canon_pid === '') continue;
+
+        $st_label = ($sid_wl === '__unassigned__')
+            ? 'Atendimento Geral'
+            : ($stage_name_map[$cid_wl][$sid_wl] ?? (trim((string)($wl['stage_name'] ?? '')) ?: ('Etapa ' . $sid_wl)));
+        $pro_stages[$canon_pid][$st_label] = ($pro_stages[$canon_pid][$st_label] ?? 0) + $mins_wl;
+
+        $act_label = trim((string)($wl['activity_type'] ?? ''));
+        if ($act_label === '') $act_label = 'Atuação Jurídica';
+        $pro_activities[$canon_pid][$act_label] = ($pro_activities[$canon_pid][$act_label] ?? 0) + $mins_wl;
     }
 
     $tot_planned = 0.0;
@@ -314,6 +359,30 @@ function dre_compute_stage_intelligence_report($sel_month, array $all_contracts,
     foreach ($all_pros as $pr) {
         $pid_p = (string)($pr['id'] ?? $pr['professional_id'] ?? '');
         $ph = $pro_hours[$pid_p] ?? ['actual' => 0.0, 'approved' => 0.0, 'pending' => 0.0, 'cost_cents' => 0];
+
+        $st_map = $pro_stages[$pid_p] ?? [];
+        arsort($st_map);
+        $top_stages = [];
+        foreach (array_slice($st_map, 0, 3, true) as $s_name => $s_mins) {
+            $top_stages[] = [
+                'name' => $s_name,
+                'minutes' => intval($s_mins),
+                'hours' => round($s_mins / 60.0, 2)
+            ];
+        }
+
+        $act_map = $pro_activities[$pid_p] ?? [];
+        arsort($act_map);
+        $top_activities = [];
+        foreach (array_slice($act_map, 0, 3, true) as $a_name => $a_mins) {
+            $top_activities[] = [
+                'type' => $a_name,
+                'name' => $a_name,
+                'minutes' => intval($a_mins),
+                'hours' => round($a_mins / 60.0, 2)
+            ];
+        }
+
         $pros_out[] = [
             'id' => $pid_p,
             'name' => $pr['name'] ?? 'Advogado(a)',
@@ -323,6 +392,8 @@ function dre_compute_stage_intelligence_report($sel_month, array $all_contracts,
             'approved_hours' => round($ph['approved'], 2),
             'pending_hours' => round($ph['pending'], 2),
             'approved_cost' => round($ph['cost_cents'] / 100.0, 2),
+            'top_stages' => $top_stages,
+            'top_activities' => $top_activities
         ];
     }
 
