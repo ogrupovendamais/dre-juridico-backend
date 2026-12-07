@@ -7,6 +7,15 @@ function dre_dispatch_productivity_crud(array $ctx) {
     $method = $ctx['method'];
     $get_request_json = $ctx['get_json'];
 
+    $sync_pro_capacity = function($pro_id, $avail_min, $month = '') {
+        $m_key = preg_match('/^\d{4}-\d{2}$/', trim((string)$month)) ? trim((string)$month) : date('Y-m');
+        $cap_map = dre_kv_get('planning_capacities_map', []);
+        if (!is_array($cap_map)) $cap_map = [];
+        if (!isset($cap_map[$m_key]) || !is_array($cap_map[$m_key])) $cap_map[$m_key] = [];
+        $cap_map[$m_key][$pro_id] = $avail_min;
+        dre_kv_set('planning_capacities_map', $cap_map);
+    };
+
     // 3. POST /api/productivity/professionals
     if ($ep_clean === 'productivity/professionals' && $method === 'POST') {
         $input = $get_request_json();
@@ -14,6 +23,8 @@ function dre_dispatch_productivity_crud(array $ctx) {
         $cost = floatval($input['hourly_cost'] ?? 150.0);
         $role = trim($input['role'] ?? 'Advogado(a) Associado(a)');
         $hourly_cents = intval(round($cost * 100));
+        $raw_avail = isset($input['available_minutes']) ? intval($input['available_minutes']) : 9600;
+        $avail_min = ($raw_avail >= 1 && $raw_avail <= 44640) ? $raw_avail : 9600;
 
         $pros = dre_collection_get_all('professionals');
         $new_id = 'pro-' . uniqid();
@@ -23,10 +34,11 @@ function dre_dispatch_productivity_crud(array $ctx) {
             'name' => $name,
             'role' => $role,
             'hourly_cost_cents' => $hourly_cents,
-            'available_minutes' => 9600
+            'available_minutes' => $avail_min
         ];
         $pros[] = $new_pro;
         dre_collection_save_all('professionals', $pros);
+        $sync_pro_capacity($new_id, $avail_min, $input['month'] ?? '');
         json_response($new_pro, 201);
     }
 
@@ -119,7 +131,12 @@ function dre_dispatch_productivity_crud(array $ctx) {
                 if (isset($input['name']) && trim((string)$input['name']) !== '') $p['name'] = trim((string)$input['name']);
                 if (isset($input['role']) && trim((string)$input['role']) !== '') $p['role'] = trim((string)$input['role']);
                 if (isset($input['hourly_cost'])) $p['hourly_cost_cents'] = intval(round(floatval($input['hourly_cost']) * 100));
-                if (isset($input['available_minutes'])) $p['available_minutes'] = intval($input['available_minutes']);
+                if (isset($input['available_minutes'])) {
+                    $raw_avail = intval($input['available_minutes']);
+                    $avail_min = ($raw_avail >= 1 && $raw_avail <= 44640) ? $raw_avail : 9600;
+                    $p['available_minutes'] = $avail_min;
+                    $sync_pro_capacity($pro_id, $avail_min, $input['month'] ?? '');
+                }
                 break;
             }
         }

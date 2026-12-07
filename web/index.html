@@ -8362,10 +8362,16 @@ html.dark-mode div[style*="background:#fefce8"],
       Nome Completo e Cargo / Especialidade
       <input id="prod-name" maxlength="140" minlength="2" placeholder="Ex: Dr. Carlos Eduardo (Advogado Trabalhista)" required style="padding:9px 12px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;" />
     </label>
-    <label style="margin:0;display:flex;flex-direction:column;gap:5px;font-size:12.5px;font-weight:700;">
-      Custo-Hora Estimado (R$)
-      <input id="prod-cost" type="number" min="0" step="0.01" placeholder="Ex: 250,00" required style="padding:9px 12px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;" />
-    </label>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;">
+      <label style="margin:0;display:flex;flex-direction:column;gap:5px;font-size:12.5px;font-weight:700;">
+        Custo-Hora Estimado (R$)
+        <input id="prod-cost" type="number" min="0" step="0.01" placeholder="Ex: 250,00" required style="padding:9px 12px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;" />
+      </label>
+      <label style="margin:0;display:flex;flex-direction:column;gap:5px;font-size:12.5px;font-weight:700;">
+        Horas Disponíveis no Mês (hh:mm)
+        <input id="prod-available" type="text" inputmode="numeric" maxlength="6" pattern="^\d{1,3}:[0-5]\d$" placeholder="Ex: 160:00" value="160:00" required style="padding:9px 12px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;" />
+      </label>
+    </div>
     <div style="font-size:11.5px;color:#64748b;line-height:1.4;">
       * O custo-hora informado serve como base analítica para medir a rentabilidade por caso/contrato sem duplicar lançamentos de folha na DRE.
     </div>
@@ -8399,10 +8405,16 @@ html.dark-mode div[style*="background:#fefce8"],
       Nome Completo e Cargo / Especialidade
       <input id="edit-pro-name" maxlength="140" minlength="2" required style="padding:9px 12px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;" />
     </label>
-    <label style="margin:0;display:flex;flex-direction:column;gap:5px;font-size:12.5px;font-weight:700;">
-      Custo-Hora Estimado (R$)
-      <input id="edit-pro-cost" type="number" min="0" step="0.01" required style="padding:9px 12px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;" />
-    </label>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;">
+      <label style="margin:0;display:flex;flex-direction:column;gap:5px;font-size:12.5px;font-weight:700;">
+        Custo-Hora Estimado (R$)
+        <input id="edit-pro-cost" type="number" min="0" step="0.01" required style="padding:9px 12px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;" />
+      </label>
+      <label style="margin:0;display:flex;flex-direction:column;gap:5px;font-size:12.5px;font-weight:700;">
+        Horas Disponíveis no Mês (hh:mm)
+        <input id="edit-pro-available" type="text" inputmode="numeric" maxlength="6" pattern="^\d{1,3}:[0-5]\d$" placeholder="Ex: 160:00" required style="padding:9px 12px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;" />
+      </label>
+    </div>
     <div style="font-size:11.5px;color:#64748b;line-height:1.4;">
       * O custo-hora recalcula as horas e os apontamentos analíticos vinculados sem afetar lançamentos da DRE contábil oficial.
     </div>

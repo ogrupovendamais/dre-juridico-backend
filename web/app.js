@@ -1188,6 +1188,8 @@ async function refreshProductivity(){if(!user)return;try{
  }
 
  lastProductivityData = d;
+ const prosListCache = (Array.isArray(pros)?pros:(Array.isArray(pros?.professionals)?pros.professionals:[]));
+ window._dreProsList = prosListCache;
  const fmt=c=>money((c||0)/100);
  const contractsList = Array.isArray(d?.contracts) ? d.contracts : [];
  const totalRev = contractsList.reduce((sum,c)=>sum+(c.revenue_titles_cents||0),0);
@@ -1322,6 +1324,9 @@ function openProEditModal(proId, name, cost) {
   if ($('#edit-pro-id')) $('#edit-pro-id').value = proId;
   if ($('#edit-pro-name')) $('#edit-pro-name').value = name;
   if ($('#edit-pro-cost')) $('#edit-pro-cost').value = cost;
+  const matchedPro = (window._dreProsList || []).find(p => String(p.id || p.professional_id || '') === String(proId));
+  const availMins = Number(matchedPro?.available_minutes || 9600);
+  if ($('#edit-pro-available')) $('#edit-pro-available').value = formatMinutesToHhMm(availMins > 0 ? availMins : 9600);
   const msg = $('#pro-edit-msg');
   if (msg) { msg.style.display = 'none'; msg.textContent = ''; }
   modal.showModal();
@@ -1379,15 +1384,24 @@ $('#pro-edit-form')?.addEventListener('submit', async e => {
   const proId = $('#edit-pro-id')?.value;
   const name = $('#edit-pro-name')?.value.trim();
   const cost = $('#edit-pro-cost')?.value;
+  const rawAvail = ($('#edit-pro-available')?.value || '160:00').trim();
+  const availMinutes = parseCapacityHhMmToMinutes(rawAvail);
+  if (availMinutes === null) {
+    showToast('Informe as horas disponíveis no formato hh:mm (ex: 160:00).', 'warning');
+    $('#edit-pro-available')?.focus();
+    return;
+  }
+  const activeMonth = $('#manage-month')?.value || $('#plan-month')?.value || localIsoMonth();
   $('#pro-edit-modal')?.close();
   showToast(`✓ Profissional "${name}" atualizado com sucesso.`, 'success');
 
   try {
     await api('/productivity/professionals/' + proId, {
       method: 'PUT',
-      body: JSON.stringify({ name: name, hourly_cost: cost })
+      body: JSON.stringify({ name: name, hourly_cost: cost, available_minutes: availMinutes, month: activeMonth })
     });
     await refreshProductivity();
+    if (typeof refreshPlanning === 'function') await refreshPlanning();
   } catch (err) {
     console.warn('Profissional sincronizado localmente:', err);
   }
@@ -1399,6 +1413,7 @@ $('#btn-goto-add-pro')?.addEventListener('click', () => {
     const feedback = $('#prod-prof-feedback');
     if (feedback) feedback.style.display = 'none';
     $('#prod-prof-form')?.reset();
+    if ($('#prod-available') && !$('#prod-available').value) $('#prod-available').value = '160:00';
     modal.showModal();
     $('#prod-name')?.focus();
   }
@@ -1773,21 +1788,36 @@ $('#prod-prof-form')?.addEventListener('submit', async e => {
   try {
     const name = $('#prod-name').value.trim();
     const cost = $('#prod-cost').value;
+    const rawAvail = ($('#prod-available')?.value || '160:00').trim();
+    const availMinutes = parseCapacityHhMmToMinutes(rawAvail);
+    if (availMinutes === null) {
+      const msg = 'Informe as horas disponíveis no mês no formato hh:mm (ex: 160:00, minutos de 00 a 59).';
+      if (feedback) {
+        feedback.style.display = 'block';
+        feedback.innerHTML = `<div style="background:#fffbeb;border:1px solid #fcd34d;border-radius:8px;padding:10px 12px;color:#92400e;font-size:12px;margin-top:6px;">⚠️ ${esc(msg)}</div>`;
+      }
+      if (typeof showToast === 'function') showToast(msg, 'warning');
+      $('#prod-available')?.focus();
+      return;
+    }
+    const activeMonth = $('#manage-month')?.value || $('#plan-month')?.value || localIsoMonth();
     await api('/productivity/professionals', {
       method: 'POST',
-      body: JSON.stringify({ name: name, hourly_cost: cost })
+      body: JSON.stringify({ name: name, hourly_cost: cost, available_minutes: availMinutes, month: activeMonth })
     });
     e.target.reset();
+    if ($('#prod-available')) $('#prod-available').value = '160:00';
     if (feedback) {
       feedback.style.display = 'block';
       feedback.innerHTML = `
         <div style="background:#f0fdf4;border:1px solid #86efac;border-radius:8px;padding:10px 12px;color:#166534;font-size:12px;margin-top:6px;">
           <strong>✅ Profissional Cadastrado com Sucesso!</strong><br>
-          <strong>${esc(name)}</strong> agora integra a equipe (Custo-hora: R$ ${esc(Number(cost).toFixed(2))}/h).
+          <strong>${esc(name)}</strong> agora integra a equipe (Custo-hora: R$ ${esc(Number(cost).toFixed(2))}/h · Carga mensal: ${esc(rawAvail)}).
         </div>
       `;
     }
     await refreshProductivity();
+    if (typeof refreshPlanning === 'function') await refreshPlanning();
     setTimeout(() => {
       $('#modal-cadastrar-profissional')?.close();
       if (feedback) feedback.style.display = 'none';
@@ -2201,6 +2231,13 @@ async function refreshPlanning(){if(!user)return;try{
  $('#plan-status').textContent=(data?.warnings||[]).join(' ');
  }catch(err){$('#plan-status').textContent='Erro no planejamento de capacidade: '+err.message;}}
 
+function formatMinutesToHhMm(mins) {
+  const total = Math.max(0, Math.round(Number(mins) || 0));
+  const h = Math.floor(total / 60);
+  const m = String(total % 60).padStart(2, '0');
+  return `${h}:${m}`;
+}
+
 function parseCapacityHhMmToMinutes(raw) {
   const txt = String(raw || '').trim();
   const m = txt.match(/^(\d{1,3}):([0-5]\d)$/);
@@ -2209,23 +2246,26 @@ function parseCapacityHhMmToMinutes(raw) {
   return (total >= 1 && total <= 44640) ? total : null;
 }
 
-$('#plan-available')?.addEventListener('input', ev => {
-  const el = ev.target;
-  el.value = el.value.replace(/[^\d:]/g, '');
-});
+function bindHhMmCapacityInput(selector) {
+  const el = $(selector);
+  if (!el) return;
+  el.addEventListener('input', ev => {
+    ev.target.value = ev.target.value.replace(/[^\d:]/g, '');
+  });
+  el.addEventListener('blur', ev => {
+    const v = ev.target.value.trim();
+    if (!v) return;
+    if (/^\d{1,3}$/.test(v)) {
+      ev.target.value = `${v}:00`;
+    } else if (/^\d{3,5}$/.test(v)) {
+      const h = v.slice(0, -2);
+      const m = v.slice(-2);
+      if (Number(m) < 60) ev.target.value = `${h}:${m}`;
+    }
+  });
+}
 
-$('#plan-available')?.addEventListener('blur', ev => {
-  const el = ev.target;
-  const v = el.value.trim();
-  if (!v) return;
-  if (/^\d{1,3}$/.test(v)) {
-    el.value = `${v}:00`;
-  } else if (/^\d{3,5}$/.test(v)) {
-    const h = v.slice(0, -2);
-    const m = v.slice(-2);
-    if (Number(m) < 60) el.value = `${h}:${m}`;
-  }
-});
+['#plan-available', '#prod-available', '#edit-pro-available'].forEach(bindHhMmCapacityInput);
 
 $('#plan-capacity-form')?.addEventListener('submit',async e=>{
   e.preventDefault();
