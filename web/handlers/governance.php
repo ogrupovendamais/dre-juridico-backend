@@ -114,11 +114,9 @@ function dre_dispatch_governance_pre(array $ctx) {
         foreach ($all_users as $u) {
             $em = strtolower(trim($u['email'] ?? ''));
             if (strpos($em, 'camila.silveira') !== false) continue;
-            if ($em === 'admin@vendamaistech.com.br' || strpos($em, 'vendamais') !== false) {
-                if ($em === 'admin@vendamaistech.com.br') {
-                    $u['role'] = 'support';
-                    $u['title'] = 'Suporte Técnico (Não Sócio)';
-                }
+            if ($em === 'admin@vendamaistech.com.br' || $em === 'ogrupovendamais@gmail.com' || strpos($em, 'vendamais') !== false) {
+                $u['role'] = 'support';
+                $u['title'] = 'Suporte Técnico (Não Sócio)';
             }
             $gov_users[] = $u;
         }

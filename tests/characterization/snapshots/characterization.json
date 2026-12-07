@@ -36,10 +36,10 @@
     "contentType": "application/json; charset=utf-8",
     "body": {
       "email": "ogrupovendamais@gmail.com",
-      "name": "Administrador Venda+ Tech",
-      "role": "admin",
-      "office": "Venda+ Tech Advocacia",
-      "office_name": "Venda+ Tech Advocacia"
+      "name": "Suporte Técnico Venda+ Tech",
+      "role": "support",
+      "office": "Suporte Técnico Venda+ Tech",
+      "office_name": "Suporte Técnico Venda+ Tech"
     }
   },
   {
@@ -225,14 +225,14 @@
     "status": 200,
     "contentType": "application/json; charset=utf-8",
     "body": {
-      "is_admin": true,
+      "is_admin": false,
       "professional": {
         "id": "em_7dd580893178980e9699dfe175261bb3",
-        "name": "Administrador Venda+ Tech",
+        "name": "Suporte Técnico Venda+ Tech",
         "email": "ogrupovendamais@gmail.com",
         "role": "Associado(a)",
         "office_id": "banca-ativa",
-        "office_name": "Venda+ Tech Advocacia"
+        "office_name": "Suporte Técnico Venda+ Tech"
       },
       "contracts": [
         {

@@ -2385,7 +2385,7 @@ async function refreshGovernance(){
    listEl.innerHTML=users.length?(headerBar+users.map(u=>{
     const emailLower = (u.email || '').toLowerCase();
     const isMe = emailLower === myEmail;
-    const isSupport = u.role === 'support' || emailLower === 'admin@vendamaistech.com.br';
+    const isSupport = u.role === 'support' || emailLower === 'admin@vendamaistech.com.br' || emailLower === 'ogrupovendamais@gmail.com';
     let meta;
     let subtitle = u.office_name || 'Acesso da Banca Jurídica';
     let avatarBg = 'var(--brand-navy,#010E38)';
