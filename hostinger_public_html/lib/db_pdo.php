@@ -182,20 +182,23 @@ function dre_bootstrap_initial_data(PDO $pdo, $driver) {
         }
     }
 
-    $migrated = dre_kv_get_pdo($pdo, 'legacy_json_migrated', null);
-    if ($migrated === null) {
-        foreach (dre_legacy_json_map() as $col => $file) {
-            if (!file_exists($file)) continue;
-            $raw = @file_get_contents($file);
-            $arr = json_decode($raw, true);
-            if (!is_array($arr) || empty($arr)) continue;
+    foreach (dre_legacy_json_map() as $col => $file) {
+        if (!file_exists($file)) continue;
+        $imp_key = 'legacy_json_imported_' . $col;
+        if (dre_kv_get_pdo($pdo, $imp_key, null) !== null) continue;
 
-            $check = $pdo->prepare("SELECT COUNT(*) FROM dre_records WHERE collection = ?");
-            $check->execute([$col]);
-            if ((int)$check->fetchColumn() === 0) {
-                dre_collection_save_all_pdo($pdo, $col, $arr);
-            }
+        $raw = @file_get_contents($file);
+        $arr = json_decode($raw, true);
+        if (!is_array($arr) || empty($arr)) continue;
+
+        $check = $pdo->prepare("SELECT COUNT(*) FROM dre_records WHERE collection = ?");
+        $check->execute([$col]);
+        if ((int)$check->fetchColumn() === 0) {
+            dre_collection_save_all_pdo($pdo, $col, $arr);
         }
+        dre_kv_set_pdo($pdo, $imp_key, date('c'));
+    }
+    if (dre_kv_get_pdo($pdo, 'legacy_json_migrated', null) === null) {
         dre_kv_set_pdo($pdo, 'legacy_json_migrated', date('c'));
     }
 }
