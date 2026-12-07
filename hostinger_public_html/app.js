@@ -437,7 +437,7 @@ function exportEntriesJSON(){
 }
 $('#r-dre-refresh')?.addEventListener('click',()=>$('#dre-complete-refresh')?.click());
 $('#r-dre-print')?.addEventListener('click',()=>$('#btn-export-dre-pdf')?.click());
-$('#r-dre-save')?.addEventListener('click',()=>$('#dre-save-btn')?.click());
+$('#r-dre-save')?.addEventListener('click',()=>$('#btn-export-dre-pdf')?.click());
 $('#r-nat-new')?.addEventListener('click',()=>{goto('nova-natureza');updateNatureCodeSuggestion();setTimeout(()=>$('#nat-name')?.focus(),80);});
 $('#r-sub-new')?.addEventListener('click',()=>{goto('subcategorias');setTimeout(()=>$('#sub-name')?.focus(),80);});
 $('#r-area-new')?.addEventListener('click',()=>{goto('areas-juridicas');setTimeout(()=>$('#area-page-name')?.focus(),80);});
