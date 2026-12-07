@@ -2782,7 +2782,7 @@ document.getElementById('onboarding-dismiss')?.addEventListener('click', () => {
     el.style.setProperty('display', 'none', 'important');
   }
 });
-if('serviceWorker' in navigator && window.isSecureContext){window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));}
+if('serviceWorker' in navigator && window.isSecureContext){window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=20261207_e1').catch(()=>{}));}
 
 // ==========================================
 // Módulo de Naturezas de Operações e DRE CPC
