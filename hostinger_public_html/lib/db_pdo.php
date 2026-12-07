@@ -169,17 +169,21 @@ function dre_init_schema(PDO $pdo, $driver) {
 }
 
 function dre_bootstrap_initial_data(PDO $pdo, $driver) {
-    $cnt = (int)$pdo->query("SELECT COUNT(*) FROM dre_users")->fetchColumn();
-    if ($cnt === 0) {
-        $stmt = $pdo->prepare("INSERT INTO dre_users (id, email, name, role, title, office_name, password_hash, mfa_enabled, mfa_secret, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, '', ?)");
-        $now = date('Y-m-d H:i:s');
-        foreach (dre_default_users_seed() as $u) {
-            $stmt->execute([
-                $u['id'], $u['email'], $u['name'], $u['role'],
-                $u['title'], $u['office_name'],
-                password_hash($u['password'], PASSWORD_BCRYPT), $now,
-            ]);
+    $users_seeded = dre_kv_get_pdo($pdo, 'users_seeded', null);
+    if ($users_seeded === null) {
+        $cnt = (int)$pdo->query("SELECT COUNT(*) FROM dre_users")->fetchColumn();
+        if ($cnt === 0) {
+            $stmt = $pdo->prepare("INSERT INTO dre_users (id, email, name, role, title, office_name, password_hash, mfa_enabled, mfa_secret, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, '', ?)");
+            $now = date('Y-m-d H:i:s');
+            foreach (dre_default_users_seed() as $u) {
+                $stmt->execute([
+                    $u['id'], $u['email'], $u['name'], $u['role'],
+                    $u['title'], $u['office_name'],
+                    password_hash($u['password'], PASSWORD_BCRYPT), $now,
+                ]);
+            }
         }
+        dre_kv_set_pdo($pdo, 'users_seeded', date('c'));
     }
 
     foreach (dre_legacy_json_map() as $col => $file) {
