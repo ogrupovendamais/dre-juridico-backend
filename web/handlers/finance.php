@@ -625,12 +625,7 @@ function dre_handle_contracts_routes($ep_clean, $method, $get_request_json) {
                     'fee_type' => !empty($input['fee_type']) ? $input['fee_type'] : 'Partido Mensal',
                     'contract_value' => $c_val,
                     'fee' => $c_val,
-                    'stages' => [
-                        ['id' => 'st-' . uniqid(), 'stage_name' => 'Petição Inicial & Tutela de Urgência', 'stage_order' => 1, 'planned_hours' => 10.0, 'planned_cost' => 1500.0],
-                        ['id' => 'st-' . uniqid(), 'stage_name' => 'Audiência Una / Instrução e Julgamento', 'stage_order' => 2, 'planned_hours' => 15.0, 'planned_cost' => 2250.0],
-                        ['id' => 'st-' . uniqid(), 'stage_name' => 'Razões Finais & Sentença', 'stage_order' => 3, 'planned_hours' => 8.0, 'planned_cost' => 1200.0],
-                        ['id' => 'st-' . uniqid(), 'stage_name' => 'Recurso Ordinário (TRT / TJ)', 'stage_order' => 4, 'planned_hours' => 18.0, 'planned_cost' => 2700.0]
-                    ]
+                    'stages' => (!empty($input['stages']) && is_array($input['stages'])) ? $input['stages'] : []
                 ];
                 array_unshift($cur_contracts, $new_contract);
                 dre_collection_save_all('contracts', $cur_contracts);

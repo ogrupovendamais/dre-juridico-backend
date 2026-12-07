@@ -4968,7 +4968,7 @@ function renderSelectedContractStages(contractId) {
 
   const stages = contract.stages || [];
   if (!stages.length) {
-    if (tableBody) tableBody.innerHTML = '<tr><td colspan="11" style="text-align:center;padding:24px;color:#64748b;">Nenhuma etapa processual vinculada a este contrato.</td></tr>';
+    if (tableBody) tableBody.innerHTML = '<tr><td colspan="11" style="text-align:center;padding:28px 16px;color:#64748b;">Nenhuma etapa processual cadastrada para este contrato. Utilize o botão <strong>+ Nova Etapa</strong> acima para adicionar somente as etapas que desejar acompanhar.</td></tr>';
     return;
   }
 
@@ -4991,7 +4991,7 @@ function renderSelectedContractStages(contractId) {
           <td style="text-align:center;color:#64748b;font-weight:700;white-space:nowrap;vertical-align:middle;">
             ${s.order_index || s.stage_order || 1}
           </td>
-          <td style="vertical-align:middle;min-width:200px;">
+          <td style="vertical-align:middle;min-width:130px;">
             <strong style="color:var(--brand-navy,#010E38);display:block;line-height:1.3;">${esc(s.stage_name)}</strong>
             ${s.notes ? `<small style="color:#64748b;display:block;margin-top:2px;">${esc(s.notes)}</small>` : ''}
           </td>
@@ -5001,7 +5001,7 @@ function renderSelectedContractStages(contractId) {
           <td class="num" style="font-weight:700;white-space:nowrap;vertical-align:middle;">
             ${sPlanned.toFixed(1)}h
           </td>
-          <td style="vertical-align:middle;min-width:170px;">
+          <td style="vertical-align:middle;min-width:105px;">
             <div style="display:flex;align-items:center;gap:8px;">
               <div style="flex:1;height:8px;background:#e2e8f0;border-radius:4px;overflow:hidden;">
                 <div style="height:100%;width:${Math.min(100, stagePct)}%;background:${stageBarColor};"></div>

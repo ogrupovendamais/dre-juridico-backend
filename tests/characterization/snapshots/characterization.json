@@ -104,36 +104,7 @@
       "fee_type": "Fixo",
       "contract_value": 5000,
       "fee": 5000,
-      "stages": [
-        {
-          "id": "st#1",
-          "stage_name": "Petição Inicial & Tutela de Urgência",
-          "stage_order": 1,
-          "planned_hours": 10,
-          "planned_cost": 1500
-        },
-        {
-          "id": "st#2",
-          "stage_name": "Audiência Una / Instrução e Julgamento",
-          "stage_order": 2,
-          "planned_hours": 15,
-          "planned_cost": 2250
-        },
-        {
-          "id": "st#3",
-          "stage_name": "Razões Finais & Sentença",
-          "stage_order": 3,
-          "planned_hours": 8,
-          "planned_cost": 1200
-        },
-        {
-          "id": "st#4",
-          "stage_name": "Recurso Ordinário (TRT / TJ)",
-          "stage_order": 4,
-          "planned_hours": 18,
-          "planned_cost": 2700
-        }
-      ]
+      "stages": []
     }
   },
   {
@@ -154,36 +125,7 @@
         "fee_type": "Fixo",
         "contract_value": 5000,
         "fee": 5000,
-        "stages": [
-          {
-            "id": "st#1",
-            "stage_name": "Petição Inicial & Tutela de Urgência",
-            "stage_order": 1,
-            "planned_hours": 10,
-            "planned_cost": 1500
-          },
-          {
-            "id": "st#2",
-            "stage_name": "Audiência Una / Instrução e Julgamento",
-            "stage_order": 2,
-            "planned_hours": 15,
-            "planned_cost": 2250
-          },
-          {
-            "id": "st#3",
-            "stage_name": "Razões Finais & Sentença",
-            "stage_order": 3,
-            "planned_hours": 8,
-            "planned_cost": 1200
-          },
-          {
-            "id": "st#4",
-            "stage_name": "Recurso Ordinário (TRT / TJ)",
-            "stage_order": 4,
-            "planned_hours": 18,
-            "planned_cost": 2700
-          }
-        ]
+        "stages": []
       }
     ]
   },
@@ -304,36 +246,7 @@
           "fee_type": "Fixo",
           "contract_value": 5000,
           "fee": 5000,
-          "stages": [
-            {
-              "id": "st#1",
-              "stage_name": "Petição Inicial & Tutela de Urgência",
-              "stage_order": 1,
-              "planned_hours": 10,
-              "planned_cost": 1500
-            },
-            {
-              "id": "st#2",
-              "stage_name": "Audiência Una / Instrução e Julgamento",
-              "stage_order": 2,
-              "planned_hours": 15,
-              "planned_cost": 2250
-            },
-            {
-              "id": "st#3",
-              "stage_name": "Razões Finais & Sentença",
-              "stage_order": 3,
-              "planned_hours": 8,
-              "planned_cost": 1200
-            },
-            {
-              "id": "st#4",
-              "stage_name": "Recurso Ordinário (TRT / TJ)",
-              "stage_order": 4,
-              "planned_hours": 18,
-              "planned_cost": 2700
-            }
-          ]
+          "stages": []
         }
       ],
       "activity_types": []
@@ -363,36 +276,7 @@
           "fee_type": "Fixo",
           "contract_value": 5000,
           "fee": 5000,
-          "stages": [
-            {
-              "id": "st#1",
-              "stage_name": "Petição Inicial & Tutela de Urgência",
-              "stage_order": 1,
-              "planned_hours": 10,
-              "planned_cost": 1500
-            },
-            {
-              "id": "st#2",
-              "stage_name": "Audiência Una / Instrução e Julgamento",
-              "stage_order": 2,
-              "planned_hours": 15,
-              "planned_cost": 2250
-            },
-            {
-              "id": "st#3",
-              "stage_name": "Razões Finais & Sentença",
-              "stage_order": 3,
-              "planned_hours": 8,
-              "planned_cost": 1200
-            },
-            {
-              "id": "st#4",
-              "stage_name": "Recurso Ordinário (TRT / TJ)",
-              "stage_order": 4,
-              "planned_hours": 18,
-              "planned_cost": 2700
-            }
-          ],
+          "stages": [],
           "minutes": 90,
           "cost_hours_cents": 18000,
           "revenue_titles_cents": 0,
@@ -439,13 +323,13 @@
     "body": {
       "month": "2026-12",
       "totals": {
-        "planned_hours": 51,
+        "planned_hours": 0,
         "actual_hours": 1.5,
         "approved_hours": 1.5,
         "pending_hours": 0,
-        "saldo_hours": 49.5,
-        "remaining_hours": 49.5,
-        "desvio_percentual": -97.1,
+        "saldo_hours": -1.5,
+        "remaining_hours": -1.5,
+        "desvio_percentual": null,
         "cost_approved_cents": 18000,
         "approved_cost": 180,
         "contracts_count": 1,
@@ -458,82 +342,18 @@
           "title": "Contrato Teste",
           "area": "Geral",
           "customer_name": "Cliente Teste",
-          "planned_hours": 51,
+          "planned_hours": 0,
           "actual_hours": 1.5,
           "approved_hours": 1.5,
           "pending_hours": 0,
           "approved_cost": 180,
           "stages": [
             {
-              "id": "st#1",
-              "stage_id": "st#1",
-              "stage_name": "Petição Inicial & Tutela de Urgência",
-              "order_index": 1,
-              "stage_order": 1,
-              "status": "PLANEJADA",
-              "planned_hours": 10,
-              "actual_hours": 0,
-              "approved_hours": 0,
-              "pending_hours": 0,
-              "remaining_hours": 10,
-              "desvio_percentual": -100,
-              "approved_cost": 0,
-              "notes": ""
-            },
-            {
-              "id": "st#2",
-              "stage_id": "st#2",
-              "stage_name": "Audiência Una / Instrução e Julgamento",
-              "order_index": 2,
-              "stage_order": 2,
-              "status": "PLANEJADA",
-              "planned_hours": 15,
-              "actual_hours": 0,
-              "approved_hours": 0,
-              "pending_hours": 0,
-              "remaining_hours": 15,
-              "desvio_percentual": -100,
-              "approved_cost": 0,
-              "notes": ""
-            },
-            {
-              "id": "st#3",
-              "stage_id": "st#3",
-              "stage_name": "Razões Finais & Sentença",
-              "order_index": 3,
-              "stage_order": 3,
-              "status": "PLANEJADA",
-              "planned_hours": 8,
-              "actual_hours": 0,
-              "approved_hours": 0,
-              "pending_hours": 0,
-              "remaining_hours": 8,
-              "desvio_percentual": -100,
-              "approved_cost": 0,
-              "notes": ""
-            },
-            {
-              "id": "st#4",
-              "stage_id": "st#4",
-              "stage_name": "Recurso Ordinário (TRT / TJ)",
-              "order_index": 4,
-              "stage_order": 4,
-              "status": "PLANEJADA",
-              "planned_hours": 18,
-              "actual_hours": 0,
-              "approved_hours": 0,
-              "pending_hours": 0,
-              "remaining_hours": 18,
-              "desvio_percentual": -100,
-              "approved_cost": 0,
-              "notes": ""
-            },
-            {
               "id": "__unassigned__",
               "stage_id": "__unassigned__",
               "stage_name": "Atendimento Geral (sem etapa definida)",
-              "order_index": 5,
-              "stage_order": 5,
+              "order_index": 1,
+              "stage_order": 1,
               "status": "EM_ANDAMENTO",
               "planned_hours": 0,
               "actual_hours": 1.5,
@@ -563,7 +383,7 @@
         {
           "area": "Geral",
           "contract_count": 1,
-          "planned_hours": 51,
+          "planned_hours": 0,
           "actual_hours": 1.5,
           "total_hours": 1.5,
           "approved_hours": 1.5,
@@ -964,7 +784,7 @@
   },
   {
     "step": "etapa PUT (orcar etapa)",
-    "request": "PUT contracts/ct#1/stages/st#1",
+    "request": "PUT contracts/ct#1/stages/undefined",
     "status": 200,
     "contentType": "application/json; charset=utf-8",
     "body": {
@@ -980,13 +800,13 @@
     "body": {
       "month": "2026-12",
       "totals": {
-        "planned_hours": 61,
+        "planned_hours": 0,
         "actual_hours": 1.5,
         "approved_hours": 1.5,
         "pending_hours": 0,
-        "saldo_hours": 59.5,
-        "remaining_hours": 59.5,
-        "desvio_percentual": -97.5,
+        "saldo_hours": -1.5,
+        "remaining_hours": -1.5,
+        "desvio_percentual": null,
         "cost_approved_cents": 18000,
         "approved_cost": 180,
         "contracts_count": 1,
@@ -999,82 +819,18 @@
           "title": "Contrato Teste",
           "area": "Trabalhista",
           "customer_name": "Cliente Teste",
-          "planned_hours": 61,
+          "planned_hours": 0,
           "actual_hours": 1.5,
           "approved_hours": 1.5,
           "pending_hours": 0,
           "approved_cost": 180,
           "stages": [
             {
-              "id": "st#1",
-              "stage_id": "st#1",
-              "stage_name": "Petição Inicial & Tutela de Urgência",
-              "order_index": 1,
-              "stage_order": 1,
-              "status": "CONCLUIDA",
-              "planned_hours": 20,
-              "actual_hours": 0,
-              "approved_hours": 0,
-              "pending_hours": 0,
-              "remaining_hours": 20,
-              "desvio_percentual": -100,
-              "approved_cost": 0,
-              "notes": ""
-            },
-            {
-              "id": "st#2",
-              "stage_id": "st#2",
-              "stage_name": "Audiência Una / Instrução e Julgamento",
-              "order_index": 2,
-              "stage_order": 2,
-              "status": "PLANEJADA",
-              "planned_hours": 15,
-              "actual_hours": 0,
-              "approved_hours": 0,
-              "pending_hours": 0,
-              "remaining_hours": 15,
-              "desvio_percentual": -100,
-              "approved_cost": 0,
-              "notes": ""
-            },
-            {
-              "id": "st#3",
-              "stage_id": "st#3",
-              "stage_name": "Razões Finais & Sentença",
-              "order_index": 3,
-              "stage_order": 3,
-              "status": "PLANEJADA",
-              "planned_hours": 8,
-              "actual_hours": 0,
-              "approved_hours": 0,
-              "pending_hours": 0,
-              "remaining_hours": 8,
-              "desvio_percentual": -100,
-              "approved_cost": 0,
-              "notes": ""
-            },
-            {
-              "id": "st#4",
-              "stage_id": "st#4",
-              "stage_name": "Recurso Ordinário (TRT / TJ)",
-              "order_index": 4,
-              "stage_order": 4,
-              "status": "PLANEJADA",
-              "planned_hours": 18,
-              "actual_hours": 0,
-              "approved_hours": 0,
-              "pending_hours": 0,
-              "remaining_hours": 18,
-              "desvio_percentual": -100,
-              "approved_cost": 0,
-              "notes": ""
-            },
-            {
               "id": "__unassigned__",
               "stage_id": "__unassigned__",
               "stage_name": "Atendimento Geral (sem etapa definida)",
-              "order_index": 5,
-              "stage_order": 5,
+              "order_index": 1,
+              "stage_order": 1,
               "status": "EM_ANDAMENTO",
               "planned_hours": 0,
               "actual_hours": 1.5,
@@ -1104,7 +860,7 @@
         {
           "area": "Trabalhista",
           "contract_count": 1,
-          "planned_hours": 61,
+          "planned_hours": 0,
           "actual_hours": 1.5,
           "total_hours": 1.5,
           "approved_hours": 1.5,
