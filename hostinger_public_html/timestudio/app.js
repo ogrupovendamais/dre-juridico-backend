@@ -1210,7 +1210,7 @@
     if (!stageSelectEl) return;
     const found = contracts.find(c => String(c.id) === String(contractId));
     if (found && found.stages && found.stages.length > 0) {
-      stageSelectEl.innerHTML = '<option value="">Selecione a Etapa Processual...</option>' +
+      stageSelectEl.innerHTML = '<option value="">Geral (sem etapa específica)</option>' +
         found.stages.map(st => {
           const sName = st.stage_name || st.name || 'Etapa';
           const sOrder = st.stage_order || st.order || '';
@@ -1219,7 +1219,7 @@
         }).join('');
       stageSelectEl.disabled = false;
     } else {
-      stageSelectEl.innerHTML = '<option value="">Sem etapas específicas ou geral</option>';
+      stageSelectEl.innerHTML = '<option value="">Nenhuma etapa cadastrada (usar Geral ou + Nova)</option>';
     }
   }
 
